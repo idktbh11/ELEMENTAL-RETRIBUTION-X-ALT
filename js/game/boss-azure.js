@@ -21,6 +21,17 @@
  *             comes down where you stand), and AZURE MINIONS: tiny zombies with the same blue fire,
  *             the same claws, the same leaping slams (a couple of hits each).
  *
+ *   CHAOS     carrying Chaos? It's a bit quicker about everything and every hit lands harder
+ *             (js/game/chaos-world.js: speedMul, power), and it has learned three more moves:
+ *               RIFT POUNCE    it comes apart, the air behind you tears open (watch for the tear)...
+ *                              and out it dives, claws first: a cross of blue fire, fire racing both ways
+ *               MAELSTROM      arms out, and it spins up into a whirlwind of blue fire that drifts after
+ *                              you and DRAGS you in. Run (or dash) out of it; it bursts into fireballs
+ *               SUPERNOVA      (phase 2, and the first thing it does there) up into the middle of the
+ *                              arena, a sun of blue fire swelling over its head... thrown down at the
+ *                              floor: three rings of fire racing out both ways (jump them) and fireballs
+ *                              raining everywhere. It's wide open when it lands
+ *
  * A boss shrugs off stuns and launches, and barely flinches. Bring it to zero and it doesn't
  * die: the game screen hands it to the finale (js/game/finale.js), which kills it properly.
  * If you go down mid-fight, it starts over (full health) when you get back up.
@@ -36,6 +47,10 @@
   const sfx = (n, o) => ERX.Audio.playSfx(n, o);
   const toward = (v, target, step) => (v < target ? Math.min(target, v + step) : Math.max(target, v - step));
   const overlap = (a, p) => Physics.rectsOverlap(a, { x: p.x, y: p.y, w: p.w, h: p.h });
+  /** A hit, as hard as this one hits (power: Chaos makes them hit harder, js/game/chaos-world.js). */
+  const pw = (e, n) => Math.max(1, Math.round(n * (e.power || 1)));
+  /** A colour round the wheel: the rift's colours (your Chaos, bleeding into its fire). */
+  const rhue = (h) => 'hsl(' + Math.round(((h % 360) + 360) % 360) + ',100%,66%)';
 
   // ================================================================ blue fire
   const BLUE = { edge: '#1a2a8a', mid: '#2a6aff', hot: '#7ad0ff', core: '#e8faff', ember: '#9ae0ff' };
@@ -138,6 +153,10 @@
     leap: { prep: 0.34, vy: -330, slam: 14, wave: 10, recover: 0.55 },
     rain: { wind: 0.9, n: 10, gap: 0.22, warn: 0.75, dmg: 10, recover: 0.6 },
     summon: { every: 9, max: 4, wind: 1.0 },
+    // (Chaos only)
+    rift: { out: 0.45, wait: 0.5, dive: 0.3, dmg: 12, slam: 16, wave: 9, recover: 0.6, h: 34 },
+    mael: { wind: 0.55, dur: 2.4, walk: 62, walk2: 78, pull: 80, reach: 150, dmg: 6, ballDmg: 8, recover: 0.6 },
+    nova: { vy: -400, rise: 1.9, waves: 3, gap: 0.42, waveDmg: 11, hit: 20, ballDmg: 9, land: 0.9 },
     rest: 0.6, rest2: 0.35,     // the breather between moves (phase 1, phase 2)
     phase2: 0.5,
   };
@@ -152,6 +171,10 @@
     { id: 'volley', min: 90, max: 9999, w: 3, cd: 5 },
     { id: 'leap', min: 80, max: 220, w: 1.2, cd: 8 },
     { id: 'rain', min: 0, max: 9999, w: 2.5, cd: 13, p2: true },
+    // carrying Chaos? It's learned three more (chaos: only then)
+    { id: 'rift', min: 50, max: 9999, w: 2.8, cd: 9, chaos: true },
+    { id: 'maelstrom', min: 0, max: 170, w: 2.4, cd: 12, chaos: true },
+    { id: 'nova', min: 0, max: 9999, w: 3.5, cd: 16, p2: true, chaos: true },
   ];
 
   class AzureZombie extends Enemy {
@@ -172,8 +195,14 @@
       this.puffs = []; this.trail = [];   // its breath of fire; the fire its feet leave on a charge
       this.deaths = game.deaths || 0;
       this.home = spawn.x;
+      // carrying Chaos? Three more moves (MOVES: chaos), and what they need
+      this.chaos = !!(ERX.ChaosWorld && ERX.ChaosWorld.on(game));
+      this.riftAt = null; this.phased = false; this.riftAgain = false; this.dive = [];   // the tear, gone through it, the trail of its dive
+      this.xslash = 0; this.nova = null; this.novaWaves = 0;
     }
     setState(s) { this.state = s; this.stateT = 0; }
+    /** One of its hits, as hard as it hits (Chaos: harder). */
+    dmg(n) { return pw(this, n); }
     get walkSpeed() { return this.phase === 2 ? AZ.walk2 : AZ.walk; }
     get pace() { return this.phase === 2 ? 0.8 : 1; }   // phase 2: every wind-up a bit quicker
     minions() { return this.game.enemies.filter((e) => e.zone === 'azure' && !e.dead); }
@@ -184,17 +213,17 @@
     begin() { this.active = true; this.setState('chase'); this.cool = 0.6; this.summonT = 0; }
 
     hurt(dmg, dir, crit) {
-      if (!this.active || this.state === 'roar' || this.state === 'cut') return;
+      if (!this.active || this.state === 'roar' || this.state === 'cut' || this.phased) return;   // (phased: it's through the rift)
       // dazed (it ran headlong into a wall): wide open, and every hit lands harder
       const dazed = this.state === 'dazed';
       super.hurt(dazed ? dmg * 1.5 : dmg, dir, crit || dazed, 0.2);    // (it barely flinches)
     }
     applyStatus(id, potency) {
       const S = ERX.Abilities && ERX.Abilities.STATUS && ERX.Abilities.STATUS[id];
-      if (!this.active || this.state === 'cut' || (S && (S.stun || S.launch))) return;   // stuns and launches don't take
+      if (!this.active || this.state === 'cut' || this.phased || (S && (S.stun || S.launch))) return;   // stuns and launches don't take
       super.applyStatus(id, potency);
     }
-    contact() { if (this.active && this.state !== 'roar' && this.state !== 'cut' && this.state !== 'dazed') super.contact(); }
+    contact() { if (this.active && this.state !== 'roar' && this.state !== 'cut' && this.state !== 'dazed' && !this.phased) super.contact(); }
     stunnedPhysics(dt) { this.think(dt); }
     /** At zero it doesn't just fall over: the finale (js/game/finale.js) finishes it. */
     die() {
@@ -209,14 +238,14 @@
       this.dead = true;
       this.game.onEnemyKilled(this);
     }
-    /** Its own fire, out (the breath, the trail): the finale's taking over. */
-    calm() { this.puffs = []; this.trail = []; }
+    /** Its own fire, out (the breath, the trail, the rift, the sun over its head): the finale's taking over. */
+    calm() { this.puffs = []; this.trail = []; this.dive = []; this.riftAt = null; this.phased = false; this.nova = null; this.xslash = 0; }
     /** You went down mid-fight and got back up: it starts over. */
     restart() {
       const g = this.game;
       this.deaths = g.deaths || 0;
       this.hp = this.maxHp; this.phase = 1; this.cool = 1.4; this.summonT = 0; this.status = {};
-      this.cds = {}; this.last = null; this.queue = null; this.chargeN = 0; this.calm();
+      this.cds = {}; this.last = null; this.queue = null; this.chargeN = 0; this.riftAgain = false; this.calm();
       this.x = this.home - this.w / 2; this.y = g.level.floorY - this.h; this.vx = this.vy = 0;
       for (const e of g.enemies) if (e.zone === 'azure') e.dead = true;
       g.bolts = g.bolts.filter((b) => !b.azure);
@@ -231,7 +260,7 @@
     pick(adx) {
       if (this.queue) { const q = this.queue; this.queue = null; this.start(q); return; }
       if (this.phase === 2 && this.summonT <= 0 && this.minions().length < AZ.summon.max) { this.start('summon'); return; }
-      const opts = MOVES.filter((m) => (!m.p2 || this.phase === 2) && adx >= m.min && adx <= m.max && !(this.cds[m.id] > 0));
+      const opts = MOVES.filter((m) => (!m.p2 || this.phase === 2) && (!m.chaos || this.chaos) && adx >= m.min && adx <= m.max && !(this.cds[m.id] > 0));
       if (!opts.length) return;    // nothing from here: keep coming
       const ws = opts.map((m) => m.w * (m.id === this.last ? 0.25 : 1));
       let r = Math.random() * ws.reduce((a, b) => a + b, 0);
@@ -251,6 +280,9 @@
         case 'leap': this.setState('leapPrep'); break;
         case 'hop': this.setState('hopPrep'); break;
         case 'rain': this.setState('rainWind'); sfx('azureHowl'); ERX.FX.shake(3, 1.1); break;
+        case 'rift': this.riftStart(); break;
+        case 'maelstrom': this.setState('maelWind'); sfx('azureMaelWind'); break;
+        case 'nova': this.novaStart(); break;
         case 'summon': {
           const [lo, hi] = this.span(), k = this.minions().length;
           this.spots = [-1, 1, Math.random() < 0.5 ? -2 : 2].slice(0, k > 1 ? 2 : 3).map((s) => U.clamp(this.cx + s * 34, lo, hi));
@@ -295,12 +327,12 @@
           const smash = this.combo === 3, R = AZ.claw.reach + (smash ? 6 : 0);
           if (!this.swung && this.stateT < 0.12) {
             const box = { x: this.facing > 0 ? this.cx - 2 : this.cx - R + 2, y: this.y + (smash ? -2 : 1), w: R, h: smash ? 24 : 18 };
-            if (overlap(box, g.player) && g.player.takeHit(AZ.claw.dmg[this.combo], this.cx, this) === 'hit') this.swung = true;
+            if (overlap(box, g.player) && g.player.takeHit(this.dmg(AZ.claw.dmg[this.combo]), this.cx, this) === 'hit') this.swung = true;
           }
           if (smash && !this.smashed && this.stateT >= 0.06) {
             this.smashed = true;
             sfx('azureSlam'); ERX.FX.shake(3, 0.25); g.dust(this.cx + this.facing * 12, feet, 10);
-            for (const dir of [-1, 1]) g.addProjectile(new AzureWave(g, { x: this.cx + this.facing * 12 + dir * 4, y: feet, dir, damage: 8, speed: 150, h: 9, life: 0.7, source: this }));
+            for (const dir of [-1, 1]) g.addProjectile(new AzureWave(g, { x: this.cx + this.facing * 12 + dir * 4, y: feet, dir, damage: this.dmg(8), speed: 150, h: 9, life: 0.7, source: this }));
           }
           if (this.stateT >= AZ.claw.gap * pace + 0.12) {
             this.combo++;
@@ -356,7 +388,7 @@
           if (Math.floor(this.stateT * 9) !== Math.floor((this.stateT - dt) * 9)) { sfx('azureStomp', { minGap: 0.05 }); g.dust(this.cx, feet, 3); }
           const lastT = this.trail[this.trail.length - 1];
           if (!lastT || Math.abs(lastT.x - this.cx) > 10) this.trail.push({ x: this.cx - this.facing * 3, y: feet, t: 0, ph: Math.random() * 6 });
-          if (!this.hitYou && !pl.intangible && overlap(this.body, pl) && pl.takeHit(AZ.charge.dmg, this.cx - this.facing * 12, this) === 'hit') this.hitYou = true;
+          if (!this.hitYou && !pl.intangible && overlap(this.body, pl) && pl.takeHit(this.dmg(AZ.charge.dmg), this.cx - this.facing * 12, this) === 'hit') this.hitYou = true;
           if (Math.abs(this.x - x0) < sp * dt * 0.4) {
             // WHAM: straight into the wall. It bounces off, and it's seeing stars
             this.setState('dazed'); this.vx = -this.facing * 70; this.vy = -90; this.onGround = false;
@@ -439,7 +471,7 @@
         case 'rain': {
           if (this.n < AZ.rain.n && this.stateT >= this.n * AZ.rain.gap) {
             const [lo, hi] = this.span(), x = this.n === 0 ? p.cx : U.clamp(p.cx + U.lerp(-90, 90, Math.random()), lo, hi);
-            g.addProjectile(new AzureMeteor(g, { x, y: g.level.floorY, warn: AZ.rain.warn, damage: AZ.rain.dmg, source: this }));
+            g.addProjectile(new AzureMeteor(g, { x, y: g.level.floorY, warn: AZ.rain.warn, damage: this.dmg(AZ.rain.dmg), source: this }));
             if (this.n % 3 === 0) sfx('azureMeteor', { minGap: 0.1 });
             this.n++;
           }
@@ -464,15 +496,124 @@
             this.summonT = AZ.summon.every; this.done(0.5);
           }
           break;
+        // ---- RIFT POUNCE (Chaos): it comes apart, the air behind you tears open... and out it dives, claws first
+        case 'riftOut':
+          this.riftAt.k = Math.min(0.35, (this.stateT / (AZ.rift.out * pace)) * 0.35);
+          if (this.stateT >= AZ.rift.out * pace) { this.phased = true; this.setState('riftWait'); sfx('riftTear'); }
+          break;
+        case 'riftWait': {
+          const T = this.riftAt;
+          T.k = Math.min(1, 0.35 + (this.stateT / (AZ.rift.wait * pace)) * 0.65);
+          if (Math.random() < dt * 30) embers(g, T.x, T.y, 1, 8);
+          this.vx = 0; this.vy = 0;
+          if (this.stateT >= AZ.rift.wait * pace) {
+            // out it comes, diving at where you are NOW
+            const pl = g.player;
+            this.phased = false;
+            this.x = T.x - this.w / 2; this.y = T.y - this.h / 2;
+            this.facing = Math.sign(pl.cx - this.cx) || this.facing;
+            // a little hop up out of the tear, timed to come down right where you're standing
+            const h = Math.max(0, g.level.floorY - (this.y + this.h)), vy0 = -70, tl = (-vy0 + Math.sqrt(vy0 * vy0 + 1800 * h)) / 900;
+            this.vy = vy0; this.vx = U.clamp((pl.cx - this.cx) / Math.max(AZ.rift.dive * 0.4, tl), -340, 340); this.onGround = false;
+            this.setState('riftPounce'); this.hitYou = false; this.dive = [];
+            sfx('azureRiftPounce'); ERX.FX.shake(3, 0.2);
+            embers(g, this.cx, this.cy, 16, 10);
+          }
+          return;   // (there's nothing here to move: it's through the rift)
+        }
+        case 'riftPounce': {
+          const pl = g.player;
+          if (!this.hitYou && !pl.intangible && overlap(this.body, pl) && pl.takeHit(this.dmg(AZ.rift.dmg), this.cx, this) === 'hit') this.hitYou = true;
+          if ((this.onGround && this.stateT > 0.05) || this.stateT > 1.2) this.riftSlam();
+          break;
+        }
+        case 'riftLand':
+          if (this.stateT >= 0.15) this.riftAt = null;   // (the tear seals up behind it)
+          if (this.stateT >= AZ.rift.recover * pace) {
+            this.done();
+            // phase 2: sometimes it goes straight back in (once)
+            if (this.phase === 2 && !this.riftAgain && Math.random() < 0.5) { this.riftAgain = true; this.queue = 'rift'; } else this.riftAgain = false;
+          }
+          break;
+
+        // ---- AZURE MAELSTROM (Chaos): arms out... and it spins up into a whirlwind of blue fire that drags you in
+        case 'maelWind':
+          if (Math.random() < dt * 40) embers(g, this.cx + U.lerp(-22, 22, Math.random()), feet - 2, 1, 4);
+          if (this.stateT >= AZ.mael.wind * pace) { this.setState('mael'); sfx('azureMaelstrom'); }
+          break;
+        case 'mael': {
+          const pl = g.player, ddx = this.cx - pl.cx, dist = Math.abs(ddx);
+          if (Math.floor(this.stateT * 12) !== Math.floor((this.stateT - dt) * 12)) this.facing = -this.facing;   // (spinning)
+          want = Math.sign(dx) * (this.phase === 2 ? AZ.mael.walk2 : AZ.mael.walk);
+          // it drags you in (run, or dash, out of it)...
+          if (dist < AZ.mael.reach && dist > 4 && !pl.intangible && g.state === 'play') {
+            const nx = pl.x + Math.sign(ddx) * (AZ.mael.pull * (1 - dist / AZ.mael.reach) + 16) * dt;
+            if (!Physics.overlapsSolid(g.level, nx, pl.y, pl.w, pl.h)) pl.x = nx;
+          }
+          // ...and anything in it burns
+          if (!pl.intangible && dist < 17 && pl.feet > feet - 46 && pl.y < feet) pl.takeHit(this.dmg(AZ.mael.dmg), this.cx, this);
+          if (Math.floor(this.stateT / 0.3) !== Math.floor((this.stateT - dt) / 0.3)) sfx('azureMaelLoop', { minGap: 0.2 });
+          if (Math.random() < dt * 30) embers(g, this.cx + U.lerp(-14, 14, Math.random()), feet - U.lerp(0, 40, Math.random()), 1, 3);
+          if (this.stateT >= AZ.mael.dur) this.maelBurst();
+          break;
+        }
+        case 'maelEnd':
+          if (this.stateT >= AZ.mael.recover * pace) this.done();
+          break;
+
+        // ---- SUPERNOVA (Chaos, phase 2): up into the middle of the arena, a sun of blue fire over its head... and DOWN
+        case 'novaLeap':
+          this.x = U.approach(this.x, this.novaX - this.w / 2, 4, dt);
+          if (this.vy >= -30 || this.stateT > 0.8) { this.setState('novaRise'); this.vx = 0; this.vy = 0; this.novaY0 = this.y; this.nova = { r: 1, x: this.cx, y: this.y - 10, vy: 0 }; sfx('azureNovaCharge'); ERX.FX.shake(2, AZ.nova.rise); }
+          break;
+        case 'novaRise': {
+          // hanging up there, drifting over the middle, the sun swelling over its head (and the air rushing into it)
+          const k = Math.min(1, this.stateT / AZ.nova.rise), N = this.nova;
+          this.x = U.approach(this.x, this.novaX - this.w / 2, 3, dt);
+          this.y = this.novaY0 - k * 22;
+          this.vx = 0; this.vy = 0;
+          N.r = 2 + 16 * k * k; N.x = this.cx; N.y = this.point('headTop').y - 6 - N.r;
+          if (Math.random() < dt * 50) {
+            const a = Math.random() * Math.PI * 2, r = 50 + Math.random() * 60;
+            g.fx.add({ x: N.x + Math.cos(a) * r, y: N.y + Math.sin(a) * r, vx: -Math.cos(a) * r * 2.2, vy: -Math.sin(a) * r * 2.2, life: 0.42, color: Math.random() < 0.25 ? rhue(Math.random() * 360) : BLUE.hot, size: 1, fadeOut: 0.1 });
+          }
+          if (this.stateT >= AZ.nova.rise) { this.setState('novaThrow'); N.vy = 60; sfx('azureNovaThrow'); }
+          return;   // (it's holding itself up there)
+        }
+        case 'novaThrow': {
+          const N = this.nova;
+          N.vy += 2400 * dt; N.y += N.vy * dt;
+          this.vx = 0; this.vy = 0;
+          if (N.y + N.r * 0.5 >= g.level.floorY) this.novaBoom();
+          return;
+        }
+        case 'novaBoom': {
+          // three rings of fire, racing out along the floor both ways (jump, jump, jump)... and it comes down after them
+          const N = this.nova;
+          if (this.novaWaves < AZ.nova.waves && this.stateT >= this.novaWaves * AZ.nova.gap) {
+            for (const dir of [-1, 1]) g.addProjectile(new AzureWave(g, { x: N.x + dir * 10, y: g.level.floorY, dir, damage: this.dmg(AZ.nova.waveDmg), speed: 210, h: 15, life: 3.6, source: this }));
+            this.novaWaves++;
+            if (this.novaWaves > 1) { sfx('azureSlam', { minGap: 0.05 }); ERX.FX.shake(3, 0.2); }
+          }
+          this.vx = 0;
+          this.move(dt);
+          if (this.onGround && this.stateT >= 1.0) { this.setState('novaLand'); g.dust(this.cx, this.y + this.h, 14); sfx('azureStomp'); }
+          return;
+        }
+        case 'novaLand':
+          if (this.stateT >= 0.25) this.nova = null;
+          if (this.stateT >= AZ.nova.land * pace) this.done();
+          break;
+
         // ---- half health: it roars, the fire climbs, and it gets serious
         case 'roar':
           if (Math.random() < dt * 60) embers(g, this.cx, this.y + 10, 1, 12);
-          if (this.stateT >= 1.8) { this.phase = 2; this.summonT = 0.6; this.done(0.3); }
+          if (this.stateT >= 1.8) { this.phase = 2; this.summonT = 0.6; this.done(0.3); if (this.chaos) this.queue = 'nova'; }   // (Chaos: and the first thing it does is the Supernova)
           break;
       }
       if (this.phase === 2 && this.state !== 'summonWind' && this.state !== 'roar') this.summonT -= dt;
-      if (this.active && this.phase === 1 && this.hp <= this.maxHp * AZ.phase2 && this.onGround && /^(chase|clawRecover|slamRecover|volleyEnd|breathEnd|geyserEnd)$/.test(this.state)) {
-        this.setState('roar'); this.vx = 0; this.queue = null; sfx('azureRoar'); ERX.FX.shake(4, 1.4); g.flashT = 0.12;
+      if (this.active && this.phase === 1 && this.hp <= this.maxHp * AZ.phase2 && this.onGround && /^(chase|clawRecover|slamRecover|volleyEnd|breathEnd|geyserEnd|riftLand|maelEnd)$/.test(this.state)) {
+        this.setState('roar'); this.vx = 0; this.queue = null; this.riftAt = null; this.riftAgain = false; sfx('azureRoar'); ERX.FX.shake(4, 1.4); g.flashT = 0.12;
       }
       if (this.onGround && this.state !== 'leapAir') this.vx = toward(this.vx, want, (this.state === 'claw' ? 500 : 700) * dt);
       this.move(dt);
@@ -498,17 +639,69 @@
         this.setState('chargeWind'); sfx('azureSnarl');
       } else this.done();
     }
+    // ---- the Chaos moves
+    /** RIFT POUNCE: it picks a spot in the air right behind you (in front, if your back's to a wall) and starts to come apart. */
+    riftStart() {
+      const g = this.game, p = g.player, [lo, hi] = this.span(), f = p.facing || 1;
+      let x = p.cx - f * 38;
+      if (x < lo || x > hi) x = p.cx + f * 38;
+      this.riftAt = { x: U.clamp(x, lo, hi), y: g.level.floorY - 34, k: 0, seed: Math.random() * 10 };
+      this.setState('riftOut'); this.vx = 0;
+      sfx('azureRiftOut');
+    }
+    /** ...and lands: a cross of blue fire, edged in every colour, and fire racing away both ways. */
+    riftSlam() {
+      const g = this.game, pl = g.player, feet = this.y + this.h;
+      this.setState('riftLand'); this.vx = 0; this.xslash = 0.001;
+      sfx('azureSlam'); sfx('azureClaw'); ERX.FX.shake(5, 0.35); g.dust(this.cx, feet, 20);
+      embers(g, this.cx, feet - 8, 18, 14);
+      if (!pl.intangible && Math.abs(pl.cx - this.cx) < 32 && pl.feet > this.y - 6 && pl.y < feet) pl.takeHit(this.dmg(AZ.rift.slam), this.cx, this);
+      for (const dir of [-1, 1]) g.addProjectile(new AzureWave(g, { x: this.cx + dir * 8, y: feet, dir, damage: this.dmg(AZ.rift.wave), speed: 185, h: 11, source: this }));
+    }
+    /** The maelstrom blows itself apart: blue fireballs flung out over the top, both ways. */
+    maelBurst() {
+      const g = this.game, feet = this.y + this.h;
+      this.setState('maelEnd');
+      sfx('azureBurst'); sfx('azureRoar'); ERX.FX.shake(4, 0.35);
+      embers(g, this.cx, feet - 20, 30, 16);
+      for (let i = 0; i < 8; i++) {
+        const a = Math.PI + (i / 7) * Math.PI, sp = 170 + (i % 2) * 40;
+        g.addProjectile(new AzureFireball(g, { x: this.cx + Math.cos(a) * 8, y: feet - 22 + Math.sin(a) * 8, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, damage: this.dmg(AZ.mael.ballDmg), r: 3, source: this }));
+      }
+    }
+    /** SUPERNOVA: up it goes, gliding out over the middle of the arena. */
+    novaStart() {
+      const g = this.game, L = g.level, [lo, hi] = this.span();
+      this.novaX = U.clamp(L.centerX !== undefined ? L.centerX : (lo + hi) / 2, lo, hi);
+      this.vy = AZ.nova.vy; this.vx = 0; this.onGround = false;
+      this.nova = null; this.novaWaves = 0;
+      this.setState('novaLeap');
+      sfx('azureLeap'); embers(g, this.cx, this.y + this.h, 10, 6); g.dust(this.cx, this.y + this.h, 10);
+    }
+    /** ...the sun hits the floor. BOOM. (Anything right under it is in trouble; the fireballs come down everywhere.) */
+    novaBoom() {
+      const g = this.game, N = this.nova, p = g.player, fy = g.level.floorY;
+      N.y = fy;
+      this.setState('novaBoom'); this.novaWaves = 0;
+      sfx('azureNovaBoom'); ERX.FX.shake(8, 0.8); g.flashT = Math.max(g.flashT || 0, 0.25);
+      g.dust(N.x, fy, 40); embers(g, N.x, fy - 10, 50, 30);
+      if (!p.intangible && Math.abs(p.cx - N.x) < 46 && p.feet > fy - 40) p.takeHit(this.dmg(AZ.nova.hit), N.x, this);
+      for (let i = 0; i < 10; i++) {
+        const a = Math.PI + 0.15 + (i / 9) * (Math.PI - 0.3), sp = 190 + (i % 3) * 35;
+        g.addProjectile(new AzureFireball(g, { x: N.x + Math.cos(a) * 10, y: fy - 12, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, damage: this.dmg(AZ.nova.ballDmg), r: 4, source: this }));
+      }
+    }
     /** One fireball of the volley, lobbed to come down on you (alternating hands). */
     throwOne(p) {
       const g = this.game, h = this.point(this.n % 2 ? 'handB' : 'handF'), sx = h.x + this.facing * 2, sy = h.y - 2;
       const tx = p.cx + U.lerp(-10, 10, Math.random()), ty = p.y + 12, T = U.clamp(Math.abs(tx - sx) / AZ.volley.speed, 0.28, 1.1);
       // (the fireball's gravity is 120: aim so the arc lands on you)
-      g.addProjectile(new AzureFireball(g, { x: sx, y: sy, vx: (tx - sx) / T, vy: (ty - sy - 60 * T * T) / T, damage: AZ.volley.dmg, source: this }));
+      g.addProjectile(new AzureFireball(g, { x: sx, y: sy, vx: (tx - sx) / T, vy: (ty - sy - 60 * T * T) / T, damage: this.dmg(AZ.volley.dmg), source: this }));
       sfx('azureFireball', { minGap: 0.05 });
     }
     geyserAt(x, delay) {
       const g = this.game;
-      g.addProjectile(new AzureGeyser(g, { x, y: g.level.floorY, warn: AZ.geyser.warn, delay, damage: AZ.geyser.dmg, source: this }));
+      g.addProjectile(new AzureGeyser(g, { x, y: g.level.floorY, warn: AZ.geyser.warn, delay, damage: this.dmg(AZ.geyser.dmg), source: this }));
     }
     /** A row of geysers across the floor round you: every other one first (stand in a gap)... then the rest (move!). */
     geyserRows(p) {
@@ -524,13 +717,18 @@
       const k = Math.min(1, this.stateT / 0.2) * Math.min(1, Math.max(0, (T - this.stateT) / 0.2));
       if (Math.random() < k) for (let i = 0; i < 2; i++) this.puffs.push({ x: m.x + f * 2, y: m.y + 1, vx: f * U.lerp(120, 180, Math.random()), vy: U.lerp(-18, 26, Math.random()), t: 0, life: U.lerp(0.28, 0.4, Math.random()), s: U.lerp(1, 2.2, Math.random()) });
       const reach = AZ.breath.reach * k;
-      if (reach > 4 && !pl.intangible && Physics.rectsOverlap({ x: f > 0 ? m.x : m.x - reach, y: m.y - 9, w: reach, h: 20 }, { x: pl.x, y: pl.y, w: pl.w, h: pl.h })) pl.takeHit(AZ.breath.dmg, this.cx, this);
+      if (reach > 4 && !pl.intangible && Physics.rectsOverlap({ x: f > 0 ? m.x : m.x - reach, y: m.y - 9, w: reach, h: 20 }, { x: pl.x, y: pl.y, w: pl.w, h: pl.h })) pl.takeHit(this.dmg(AZ.breath.dmg), this.cx, this);
     }
     updateFire(dt) {
       for (const pf of this.puffs) { pf.t += dt; pf.x += pf.vx * dt; pf.y += pf.vy * dt; pf.vx *= 1 - 1.5 * dt; pf.vy -= 30 * dt; }
       this.puffs = this.puffs.filter((pf) => pf.t < pf.life);
       for (const tr of this.trail) tr.t += dt;
       this.trail = this.trail.filter((tr) => tr.t < 1);
+      // (Chaos) the afterimages of its dive out of the rift, and the cross of fire where it landed
+      if (this.state === 'riftPounce') this.dive.push({ x: this.cx, y: this.cy, t: 0 });
+      for (const d of this.dive) d.t += dt;
+      this.dive = this.dive.filter((d) => d.t < 0.3);
+      if (this.xslash > 0) { this.xslash += dt; if (this.xslash > 0.32) this.xslash = 0; }
     }
     /** Coming down hard: hurts anything close, and sends blue fire racing along the floor both ways. */
     slam(dmg, waveDmg, size) {
@@ -538,8 +736,8 @@
       this.setState('slamRecover'); this.vx = 0;
       sfx('azureSlam'); ERX.FX.shake(4 * size, 0.35); g.dust(this.cx, feet, 22);
       embers(g, this.cx, feet - 4, 16, 14);
-      if (Math.abs(p.cx - this.cx) < 34 * size && Math.abs(p.feet - feet) < 26) p.takeHit(dmg, this.cx, this);
-      for (const dir of [-1, 1]) g.addProjectile(new AzureWave(g, { x: this.cx + dir * 8, y: feet, dir, damage: waveDmg, speed: 175, h: 12 * size, source: this }));
+      if (Math.abs(p.cx - this.cx) < 34 * size && Math.abs(p.feet - feet) < 26) p.takeHit(this.dmg(dmg), this.cx, this);
+      for (const dir of [-1, 1]) g.addProjectile(new AzureWave(g, { x: this.cx + dir * 8, y: feet, dir, damage: this.dmg(waveDmg), speed: 175, h: 12 * size, source: this }));
     }
 
     poseNow() {
@@ -570,6 +768,18 @@
         case 'rainEnd': return APOSE.idle[0];
         case 'summonWind': return APOSE.summon;
         case 'roar': return APOSE.roar;
+        // (Chaos)
+        case 'riftOut': case 'riftWait': return APOSE.crouch;
+        case 'riftPounce': return APOSE.leap;
+        case 'riftLand': return APOSE.slam;
+        case 'maelWind': return APOSE.summon;
+        case 'mael': return Math.floor(this.stateT * 12) % 2 ? APOSE.clawSwipe : APOSE.clawSwipe2;
+        case 'maelEnd': return APOSE.roar;
+        case 'novaLeap': return APOSE.leap;
+        case 'novaRise': return APOSE.howl;
+        case 'novaThrow': return APOSE.pound;
+        case 'novaBoom': return this.onGround ? APOSE.slam : ['fall', 0];
+        case 'novaLand': return APOSE.crouch;
         case 'cut': return this.cutPose || APOSE.roar;
         default: return APOSE.idle[0];
       }
@@ -593,26 +803,51 @@
     render(ctx, cam) {
       if (this.hidden || this._erased) return;
       const t = this.t, ox = -cam.ix, oy = -cam.iy;
+      // (Chaos) the tear in the air it's about to come out of
+      if (this.riftAt && ERX.Rift) ERX.Rift.tear(ctx, this.riftAt.x + ox, this.riftAt.y + oy, AZ.rift.h, this.riftAt.k, t, this.riftAt.seed);
+      if (this.phased) return;
       // the fire its feet left on a charge (under it)
       for (const tr of this.trail) blueFlame(ctx, tr.x + ox, tr.y + oy, 7 * (1 - tr.t), t + tr.ph, tr.ph);
+      // (Chaos) its dive out of the rift: a streak of afterimages in blue fire and every colour
+      for (const dv of this.dive) {
+        const k = 1 - dv.t / 0.3;
+        ctx.globalAlpha = 0.6 * k; ball(ctx, dv.x + ox, dv.y + oy, Math.max(1, Math.round(5 * k)), rhue(t * 400 + dv.x));
+        ctx.globalAlpha = 0.8 * k; ball(ctx, dv.x + ox, dv.y + oy, Math.max(1, Math.round(3 * k)), BLUE.hot);
+        ctx.globalAlpha = 1;
+      }
+      // (Chaos) the maelstrom, round the back of it
+      if (this.state === 'mael' || this.state === 'maelWind') this.drawVortex(ctx, ox, oy, false);
       const d = this.drawnAt(cam);
       ctx.save();
       ctx.globalAlpha *= this.alpha;
       if (this.state === 'portal') ctx.drawImage(tinted(d.cv, '#05030c'), d.x, d.y);   // a dark shape in the circle
-      else {
+      else if (this.state === 'riftOut') {
+        // (Chaos) coming apart: slices of it slipping sideways, colour splitting off it, fading into the rift
+        const k = Math.min(1, this.stateT / (AZ.rift.out * this.pace)), a0 = ctx.globalAlpha;
+        for (let sy = 0; sy < d.cv.height; sy += 2) {
+          const dx = Math.round((Math.random() - 0.5) * 16 * k), h = Math.min(2, d.cv.height - sy), r = Math.random();
+          ctx.globalAlpha = a0 * (1 - k * 0.8);
+          ctx.drawImage(r < 0.15 ? tinted(d.cv, '#ff2adf') : r < 0.3 ? tinted(d.cv, '#2affff') : d.cv, 0, sy, d.cv.width, h, d.x + dx, d.y + sy, d.cv.width, h);
+        }
+        ctx.globalAlpha = a0;
+      } else {
         ctx.drawImage(d.cv, d.x, d.y);
         // out of the light of the portal, it comes into its own colours
         if (this.state === 'drop' && this.stateT < 0.35) { ctx.globalAlpha = this.alpha * (1 - this.stateT / 0.35); ctx.drawImage(tinted(d.cv, '#05030c'), d.x, d.y); }
       }
       if (this.flash > 0 && this.state !== 'portal') { ctx.globalAlpha = this.alpha * this.flash; ctx.drawImage(E.whiteOf(d.cv), d.x, d.y); }
       ctx.restore();
+      // (Chaos: coming apart into the rift, its eyes and its fire go with it)
+      const fade = this.state === 'riftOut' ? 1 - 0.85 * Math.min(1, this.stateT / (AZ.rift.out * this.pace)) : 1;
       ctx.save();
-      ctx.globalAlpha *= this.alpha;
+      ctx.globalAlpha *= this.alpha * fade;
       // its eyes: blue, and glowing (white, for a blink, as it digs in to charge)
       const eye = this.point('eye'), ex = Math.round(eye.x) + ox, ey = Math.round(eye.y) + oy;
       ctx.fillStyle = this.state === 'chargeWind' && Math.floor(this.stateT * 10) % 2 === 0 ? '#ffffff' : BLUE.hot; ctx.fillRect(ex, ey, 1, 1);
       if (this.ignite > 0.5 || this.state === 'portal') { ctx.globalAlpha *= 0.5; ctx.fillStyle = BLUE.mid; ctx.fillRect(ex - this.facing, ey, 1, 1); ctx.fillRect(ex + this.facing * 2, ey, 2, 1); }
       ctx.restore();
+      ctx.save();
+      ctx.globalAlpha *= fade;
       // blue fire in its hands (and, in phase 2, up its arms and over its shoulders)
       if (this.ignite > 0 && this.state !== 'portal') {
         const s = (this.phase === 2 ? 8 : 6) * this.ignite * (this.state === 'chargeWind' || this.state === 'rainWind' ? 1.3 : 1);
@@ -624,6 +859,7 @@
           blueFlame(ctx, chest.x + ox + this.facing * 3, chest.y + oy - 2, 4 * k, t, 4.2);
         }
       }
+      ctx.restore();
       // the claw: an arc of blue fire, swept through
       if (this.state === 'claw' && this.combo < 3 && this.stateT < 0.16) {
         const k = this.stateT / 0.16, sx = this.cx + this.facing * 4 + ox, sy = this.y + 9 + oy, dirA = this.combo % 2 ? -1 : 1;
@@ -669,8 +905,62 @@
           blueFlame(ctx, sx + ox, fy, 7 * k, t, sx);
         }
       }
+      // ---- (Chaos) the maelstrom's front half, the cross of fire, the sun
+      if (this.state === 'mael' || this.state === 'maelWind') this.drawVortex(ctx, ox, oy, true);
+      if (this.xslash > 0) {
+        // the cross it lands with: two crossed slashes of blue fire, edged in every colour
+        const k = this.xslash / 0.32, cx = this.cx + ox, cy = this.y + 9 + oy, L = Math.round(14 + 10 * Math.min(1, k * 3));
+        ctx.globalAlpha = 1 - k;
+        for (const sg of [-1, 1]) for (let i = -L; i <= L; i++) { ctx.fillStyle = rhue(t * 400 + i * 12); ctx.fillRect(Math.round(cx + i) - 1, Math.round(cy + i * sg * 0.8) - 1, 3, 3); }
+        for (const sg of [-1, 1]) for (let i = -L; i <= L; i++) { ctx.fillStyle = Math.abs(i) < L * 0.6 ? BLUE.core : BLUE.hot; ctx.fillRect(Math.round(cx + i), Math.round(cy + i * sg * 0.8), 1, 1); }
+        ctx.globalAlpha = 1;
+      }
+      if (this.nova && (this.state === 'novaRise' || this.state === 'novaThrow')) {
+        // a sun of blue fire over its head, a rim of every colour round it (it's drinking in YOUR chaos)
+        const N = this.nova, x = Math.round(N.x + ox), y = Math.round(N.y + oy), r = Math.max(1, Math.round(N.r));
+        blueGlow(ctx, x, y, r * 3.2, 0.55);
+        ball(ctx, x, y, r + 2, rhue(t * 240));
+        ball(ctx, x, y, r + 1, BLUE.edge);
+        ball(ctx, x, y, r, BLUE.mid);
+        ball(ctx, x, y, Math.max(1, Math.round(r * 0.72)), BLUE.hot);
+        ball(ctx, x, y, Math.max(0, Math.round(r * 0.4)), BLUE.core);
+        for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 + t * 2; blueFlame(ctx, x + Math.cos(a) * r * 0.9, y + Math.sin(a) * r * 0.9 + 2, 3 + r * 0.25, t, i * 1.7); }
+        // and a line of light straight down to where it'll land (get out from under it)
+        if (this.state === 'novaRise' && this.stateT > AZ.nova.rise * 0.5) {
+          const fy = this.game.level.floorY + oy, k = (this.stateT / AZ.nova.rise - 0.5) * 2;
+          ctx.globalAlpha = 0.25 + 0.35 * k * (Math.floor(t * 16) % 2);
+          for (let yy = y + r + 3; yy < fy; yy += 3) { ctx.fillStyle = BLUE.hot; ctx.fillRect(x, yy, 1, 2); }
+          ctx.globalAlpha = 1;
+          for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2 + t * 3, rr = 46 * (1 - k * 0.3); ctx.fillStyle = i % 3 ? BLUE.mid : rhue(t * 300 + i * 30); ctx.fillRect(Math.round(x + Math.cos(a) * rr), Math.round(fy - 1 + Math.sin(a) * rr * 0.12), 2, 1); }
+        }
+      }
+      if (this.state === 'novaBoom' && this.nova) {
+        // BOOM: a ring of fire and colour racing out across the floor
+        const k = Math.min(1, this.stateT / 0.6), x = this.nova.x + ox, y = this.game.level.floorY + oy, r = 20 + k * 170;
+        if (this.stateT < 0.3) blueGlow(ctx, x, y - 10, 100, 0.65 * (1 - this.stateT / 0.3));
+        ctx.globalAlpha = 1 - k;
+        for (let i = 0; i < 72; i++) { const a = (i / 72) * Math.PI * 2; ctx.fillStyle = i % 2 ? BLUE.hot : rhue(i * 20 + t * 300); ctx.fillRect(Math.round(x + Math.cos(a) * r), Math.round(y - 6 + Math.sin(a) * r * 0.26), 2, 2); }
+        ctx.globalAlpha = 1;
+        for (let i = 0; i < 6; i++) blueFlame(ctx, x - 15 + i * 6, y, 18 * (1 - k), t, i * 2.1);
+      }
+    }
+    /** (Chaos) The maelstrom: a whirlwind of blue fire round it, rising and widening (the back half, or the front). */
+    drawVortex(ctx, ox, oy, front) {
+      const t = this.t, feet = this.y + this.h, wind = this.state === 'maelWind';
+      const k = wind ? Math.min(1, this.stateT / (AZ.mael.wind * this.pace)) * 0.45 : Math.min(1, this.stateT / 0.25) * Math.min(1, (AZ.mael.dur - this.stateT) / 0.3 + 0.25);
+      for (let i = 0; i < 64; i++) {
+        const q = (i % 16) / 15, h = q * 48, a = t * 13 + i * 0.52 + q * 2, s = Math.sin(a);
+        if ((s > 0) !== front) continue;
+        const r = (5 + h * 0.42) * k, x = this.cx + Math.cos(a) * r + ox, y = feet - h * k - 2 + s * 2 + oy;
+        if (i % 3 === 0) blueFlame(ctx, x, y + 3, 3 + q * 4, t, i);
+        else { ctx.fillStyle = i % 5 === 0 ? rhue(t * 300 + i * 30) : i % 2 ? BLUE.hot : BLUE.mid; ctx.fillRect(Math.round(x), Math.round(y), 2, 1); }
+      }
+      if (front && !wind) blueGlow(ctx, this.cx + ox, feet - 22 + oy, 44 * k, 0.3 * k);
     }
     light() {
+      if (this.phased && this.riftAt) return { x: this.riftAt.x, y: this.riftAt.y, r: 30 + 30 * this.riftAt.k, color: '#e8e4ff', intensity: 0.9 };
+      if (this.nova && (this.state === 'novaRise' || this.state === 'novaThrow')) return { x: this.nova.x, y: this.nova.y, r: 60 + this.nova.r * 5, color: '#4a8aff', intensity: 1 };
+      if (this.state === 'novaBoom' && this.nova && this.stateT < 0.7) return { x: this.nova.x, y: this.game.level.floorY - 10, r: 220, color: '#6aa0ff', intensity: 1 - this.stateT / 0.7 };
       if (this.state === 'portal') return { x: this.cx, y: this.y + 6, r: 26, color: '#4a8aff', intensity: 0.6 * this.alpha };
       return { x: this.cx, y: this.y + 10, r: 34 + 40 * this.ignite + (this.phase === 2 ? 16 : 0) + (this.puffs.length ? 20 : 0), color: '#4a8aff', intensity: 0.5 + 0.4 * this.ignite };
     }
@@ -743,13 +1033,13 @@
           if (adx < MINI.reach + 2) this.setState('wind');
           else if (adx > 50 && adx < 130 && Math.random() < 0.012) this.setState('hopPrep');
           else if (adx >= 130 && Math.random() < 0.006) {
-            g.addProjectile(new AzureFireball(g, { x: this.cx + this.facing * 4, y: this.y + 4, vx: this.facing * 150, vy: -30, damage: 5, r: 3, small: true, source: this }));
+            g.addProjectile(new AzureFireball(g, { x: this.cx + this.facing * 4, y: this.y + 4, vx: this.facing * 150, vy: -30, damage: pw(this, 5), r: 3, small: true, source: this }));
             sfx('azureFireball', { minGap: 0.2 }); this.cool = 1.4;
           }
           break;
         case 'wind': if (this.stateT >= MINI.wind) { this.setState('swipe'); this.hit = false; sfx('minionClaw', { minGap: 0.05 }); this.vx = this.facing * 70; } break;
         case 'swipe':
-          if (!this.hit) { const box = { x: this.facing > 0 ? this.cx : this.cx - MINI.reach, y: this.y + 2, w: MINI.reach, h: 11 }; if (overlap(box, g.player) && g.player.takeHit(MINI.dmg, this.cx, this) === 'hit') this.hit = true; }
+          if (!this.hit) { const box = { x: this.facing > 0 ? this.cx : this.cx - MINI.reach, y: this.y + 2, w: MINI.reach, h: 11 }; if (overlap(box, g.player) && g.player.takeHit(pw(this, MINI.dmg), this.cx, this) === 'hit') this.hit = true; }
           if (this.stateT >= 0.14) this.setState('recover');
           break;
         case 'recover': if (this.stateT >= MINI.recover) { this.setState('chase'); this.cool = 0.4; } break;
@@ -760,8 +1050,8 @@
           if (this.onGround && this.stateT > 0.1) {
             // a little slam, a little wave of fire each way (just like the big one)
             sfx('azureSlam', { minGap: 0.15 }); g.dust(this.cx, this.y + this.h, 8);
-            if (Math.abs(p.cx - this.cx) < 16 && Math.abs(p.feet - (this.y + this.h)) < 18) p.takeHit(MINI.slam, this.cx, this);
-            for (const dir of [-1, 1]) g.addProjectile(new AzureWave(g, { x: this.cx + dir * 5, y: this.y + this.h, dir, damage: MINI.wave, speed: 130, h: 7, life: 0.5, source: this }));
+            if (Math.abs(p.cx - this.cx) < 16 && Math.abs(p.feet - (this.y + this.h)) < 18) p.takeHit(pw(this, MINI.slam), this.cx, this);
+            for (const dir of [-1, 1]) g.addProjectile(new AzureWave(g, { x: this.cx + dir * 5, y: this.y + this.h, dir, damage: pw(this, MINI.wave), speed: 130, h: 7, life: 0.5, source: this }));
             this.setState('recover'); this.vx = 0;
           }
           break;

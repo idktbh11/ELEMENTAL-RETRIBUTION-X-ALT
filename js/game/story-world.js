@@ -29,6 +29,9 @@
   const SLIME = () => ERX.Story.deep.SLIME;
   /** Whoever is behind the bars in the old cave: just two blue eyes and a very deep voice. */
   const EYES = { name: '???', color: '#7ac8ff', plate: '#081428', voice: 'voiceDeep', shakeVoice: 'voiceDeep', textColor: '#9ad8ff', speed: 6 };
+  /** ...and when you're carrying Chaos: the same voice, but it's not asking. Faster, harder, strained. */
+  const EYES_URGENT = Object.assign({}, EYES, { voice: 'voiceDeepUrgent', shakeVoice: 'voiceDeepUrgent', textColor: '#c8ecff', speed: 15 });
+  const isChaos = (g) => !!(ERX.ChaosWorld && ERX.ChaosWorld.on(g));
 
   function* say(g, speaker, text, o) {
     g.lockControls(true);
@@ -216,21 +219,28 @@
 
   // ================================================== THE OLD CAVE: the bars at the end
   function* theBars(g) {
-    const L = g.level, p = g.player;
+    const L = g.level, p = g.player, chaos = isChaos(g);
     g.lockControls(true);
     p.vx = 0;
     p.facing = 1;
     g.music(null);                     // the music stops. that's never good.
-    yield 1.0;
-    // two blue eyes open in the dark behind the bars
+    yield chaos ? 0.45 : 1.0;
+    // two blue eyes open in the dark behind the bars (with Chaos: wide, at once, and they don't blink)
     L.eyes.on = true;
     L.eyes.t = 0;
-    sfx('eyesOpen');
-    yield 1.6;
-    yield* say(g, EYES, 'LEAVE.', { effect: 'shake' });
+    L.eyes.urgent = chaos;
+    sfx(chaos ? 'eyesOpenUrgent' : 'eyesOpen');
+    if (chaos) { g.shake(2, 0.5); L.rattle = 1; }   // (the bars rattle in their sockets)
+    yield chaos ? 0.75 : 1.6;
+    if (chaos) {
+      // it isn't telling you. It's begging you. Now.
+      g.shake(3, 0.6);
+      yield* say(g, EYES_URGENT, 'LEAVE, NOW.', { effect: 'shake' });
+    } else yield* say(g, EYES, 'LEAVE.', { effect: 'shake' });
     g.dialogue.close();
     L.eyes.on = false;                 // ...and they're gone
-    yield 0.7;
+    L.rattle = 0;
+    yield chaos ? 0.4 : 0.7;
     // the cave starts to shake
     g.rumble(3);
     g.shake(3, 2.6);
@@ -290,7 +300,8 @@
     g.shake(2, 1.3);
     yield 0.5;
     if (!again) {
-      g.banner = { title: 'THE TRIAL', sub: 'Six waves. No reward. No way out.', t: 0, dur: 3.2 };
+      // (Chaos: four waves of the rift's monsters: deeper-trial.js CHAOS_WAVES)
+      g.banner = T.chaos ? { title: 'THE TRIAL', sub: 'Four waves. No reward. No mercy.', t: 0, dur: 3.2 } : { title: 'THE TRIAL', sub: 'Six waves. No reward. No way out.', t: 0, dur: 3.2 };
       yield 2.4;
     }
     g.music('trial');
@@ -404,7 +415,7 @@
     sfx('bossBarDrop');
     g.shake(2, 0.2);
     yield 0.4;
-    g.music('azure');
+    g.music(isChaos(g) ? 'azureChaos' : 'azure');   // (with Chaos, its song's a little broken too)
     g.releaseCamera();
     boss.begin();
     g.lockControls(false);

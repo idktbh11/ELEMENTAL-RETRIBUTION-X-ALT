@@ -293,7 +293,36 @@
       pad: { octave: 2, vol: 0.012, inst: 'drone' },
       drums: { vol: 1, pattern: 'kx k kh k ks k kh k kh k kh k ks k kh ks' },
     },
+    // ...and when you carry Chaos: the same fight song, a little broken. Faster; one chord gone wrong
+    // (an F where the second Em should be) and the riff bent to fit it; a flattened second in bar two;
+    // a glitching arpeggio stuttering over the top; a ghost of the lead, an octave up, that keeps dropping out.
+    azureChaos: {
+      title: 'Blue Flame Rampage (Fractured)',
+      bpm: 180, stepsPerBar: 16, swing: 0, restEvery: 0, fadeIn: 0.05,
+      chords: 'Em Em C D Em F Am B',
+      lead: {
+        inst: 'shredX', vol: 0.04, res: 8,
+        notes:
+          'E5 - G5 - B5 - A5 G5 | F5 - G5 - E5 - - - | C6 - B5 - A5 - G5 - | A5 - F#5 - D5 - - - | ' +
+          'E5 - G5 - B5 - E6 - | C6 - A5 - F5 - - - | A5 - C6 - E6 - D6 C6 | B5 - - - D#6 - F#6 -',
+      },
+      guitar: { octave: 2, vol: 0.05, pattern: 'x - m m x - m m x - m m x - x -' },
+      bass: { octave: 2, vol: 0.2, pattern: 'R . R R R . R R R . R R R . 8 .' },
+      arp: { octave: 5, vol: 0.011, inst: 'glitch', pattern: [0, null, 2, 1, null, 3, 0, null, 2, null, 1, 3, null, 0, 2, null] },
+      pad: { octave: 2, vol: 0.012, inst: 'drone' },
+      drums: { vol: 1, pattern: 'kx k kh k ks k kh k kh k kh k ks k khc ks' },
+    },
   });
+  /** (Chaos's boss music) a glitching arpeggio: short, crushed blips that jump octaves and stutter. */
+  V.glitch = (a, d, f, t, dur, tr) => {
+    const v = tr.arp.vol, r = Math.random(), oct = r < 0.22 ? 2 : r < 0.3 ? 0.5 : 1, n = Math.random() < 0.2 ? 3 : 1;
+    for (let i = 0; i < n; i++) a.tone(d, { wave: 'pulse125', freq: f * oct, t: t + (i * dur) / 3, dur: Math.min(0.04, dur / 3), vol: v * (1 - i * 0.25), attack: 0.001, release: 0.02 });
+  };
+  /** ...and its lead: the screaming guitar, with a ghost of itself an octave up that flickers in and out. */
+  V.shredX = (a, d, f, t, dur, tr) => {
+    V.shred(a, d, f, t, dur, tr);
+    if (Math.random() < 0.6) a.tone(d, { wave: 'pulse25', freq: f * 2.004, t: t + 0.01, dur: Math.min(dur * 0.6, 0.4), vol: tr.lead.vol * 0.18, attack: 0.004, release: 0.04, vibrato: f * 0.02, vibratoRate: 9 });
+  };
 
   // A glassy crystal lead for the Deeper Ends: a sine body, a bright ping on top, and an echo off the cave walls.
   V.crystal = (a, d, f, t, dur, tr) => {
@@ -506,6 +535,23 @@
       a.tone(d, { wave: 'sawtooth', freq: rand(78, 92), t, dur: 0.12, vol: 0.06, attack: 0.01, release: 0.08, vibrato: 4, vibratoRate: 18 });
       a.tone(d, { wave: 'sine', freq: rand(40, 46), t, dur: 0.14, vol: 0.09, attack: 0.01, release: 0.1 });
     },
+    // ...the same voice when you're carrying Chaos: pushed up out of its chest, strained, shaking, a rasp of breath in it
+    voiceDeepUrgent(a, d, t) {
+      const f = rand(96, 114);
+      a.tone(d, { wave: 'sawtooth', freq: f, freqEnd: f * 0.9, t, dur: 0.09, vol: 0.075, attack: 0.004, release: 0.06, vibrato: 9, vibratoRate: 31 });
+      a.tone(d, { wave: 'square', freq: f * 2.02, freqEnd: f * 1.8, t, dur: 0.07, vol: 0.016, attack: 0.004, release: 0.05, vibrato: 14, vibratoRate: 27 });
+      a.tone(d, { wave: 'sine', freq: rand(44, 50), t, dur: 0.11, vol: 0.1, attack: 0.004, release: 0.08 });
+      a.noiseBurst(d, { t, dur: 0.08, vol: 0.03, type: 'bandpass', freq: rand(700, 1100), Q: 1.4, attack: 0.005, release: 0.05 });
+    },
+    // the eyes behind the bars, when it knows what you're carrying: no slow swell. They SNAP open (a thud, a shriek of strings)
+    eyesOpenUrgent(a, d, t) {
+      a.tone(d, { wave: 'sine', freq: 70, freqEnd: 36, t, dur: 0.5, vol: 0.26, release: 0.35 });
+      a.noiseBurst(d, { t, dur: 0.3, vol: 0.12, type: 'lowpass', freq: 900, freqEnd: 200, release: 0.25 });
+      a.tone(d, { wave: 'sawtooth', freq: 1244, freqEnd: 1318, slideTime: 0.9, t, dur: 0.9, vol: 0.018, attack: 0.02, release: 0.4, vibrato: 24, vibratoRate: 9 });
+      a.tone(d, { wave: 'sawtooth', freq: 1318, freqEnd: 1397, slideTime: 0.9, t, dur: 0.9, vol: 0.016, attack: 0.02, release: 0.4, vibrato: 28, vibratoRate: 11 });
+      a.tone(d, { wave: 'sawtooth', freq: 62, freqEnd: 74, slideTime: 0.8, t: t + 0.05, dur: 0.8, vol: 0.06, attack: 0.05, release: 0.4, vibrato: 4, vibratoRate: 14 });
+      for (let i = 0; i < 10; i++) a.noiseBurst(d, { t: t + 0.04 + i * 0.05 + rand(0, 0.02), dur: 0.012, vol: 0.05, type: 'bandpass', freq: rand(1400, 2600), Q: 3, release: 0.02, pan: rand(-0.4, 0.4) });   // the bars, rattling
+    },
     floorCrack(a, d, t) {
       a.noiseBurst(d, { t, dur: 0.12, vol: 0.12, type: 'highpass', freq: 2200, release: 0.06 });
       a.tone(d, { wave: 'square', freq: 320, freqEnd: 70, t, dur: 0.12, vol: 0.05, release: 0.06 });
@@ -677,6 +723,133 @@
     lavaBubble(a, d, t) {     // the black lava, far below: blorp
       a.tone(d, { wave: 'sine', freq: rand(60, 90), freqEnd: rand(110, 150), slideTime: 0.12, t, dur: 0.14, vol: 0.05, attack: 0.02, release: 0.1 });
     },
+    // ---- the trial, when you carry Chaos: the rift's monsters (js/game/enemies-rift.js) ----
+    trialWaveChaos(a, d, t) { // the gong, but wrong: it rings out, then something sucks it back in, glittering
+      a.tone(d, { wave: 'sine', freq: 98, freqEnd: 92, t, dur: 0.05, vol: 0.16, attack: 0.002, release: 1.2 });
+      a.tone(d, { wave: 'sine', freq: 277, t, dur: 0.05, vol: 0.05, attack: 0.002, release: 0.9 });
+      a.tone(d, { wave: 'sine', freq: 392, t, dur: 0.05, vol: 0.035, attack: 0.002, release: 0.8 });   // (a tritone over the gong)
+      a.noiseBurst(d, { t: t + 0.2, dur: 0.7, vol: 0.06, type: 'highpass', freq: 3000, attack: 0.65, release: 0.03 });   // a cymbal, backwards
+      for (let i = 0; i < 8; i++) a.tone(d, { wave: 'triangle', freq: [1568, 1865, 2093, 2489, 2794, 3136, 3729, 4186][i], t: t + 0.25 + i * 0.07, dur: 0.02, vol: 0.02, attack: 0.002, release: 0.25 });
+    },
+    // shard slimes: glassy plinks and clinks, a crash of glass
+    shardHop(a, d, t) {
+      a.tone(d, { wave: 'sine', freq: 300, freqEnd: 640, slideTime: 0.08, t, dur: 0.08, vol: 0.05, release: 0.05 });
+      a.tone(d, { wave: 'triangle', freq: 2637, t, dur: 0.01, vol: 0.02, attack: 0.002, release: 0.12 });
+    },
+    shardBurst(a, d, t) {
+      a.tone(d, { wave: 'sine', freq: 150, freqEnd: 60, t, dur: 0.12, vol: 0.14, release: 0.08 });
+      for (let i = 0; i < 6; i++) a.tone(d, { wave: 'triangle', freq: rand(2200, 4200), t: t + i * 0.025, dur: 0.01, vol: 0.03, attack: 0.001, release: 0.15 });
+      a.noiseBurst(d, { t, dur: 0.1, vol: 0.07, type: 'highpass', freq: 4000, release: 0.08 });
+    },
+    shardTink(a, d, t) { a.tone(d, { wave: 'triangle', freq: rand(2600, 3600), t, dur: 0.01, vol: 0.03, attack: 0.001, release: 0.12 }); a.noiseBurst(d, { t, dur: 0.03, vol: 0.03, type: 'highpass', freq: 5000, release: 0.03 }); },
+    shardHurt(a, d, t) {
+      a.tone(d, { wave: 'triangle', freq: rand(1800, 2400), t, dur: 0.015, vol: 0.05, attack: 0.001, release: 0.18 });
+      a.tone(d, { wave: 'sine', freq: 420, freqEnd: 200, t, dur: 0.08, vol: 0.06, release: 0.05 });
+    },
+    shardDie(a, d, t) {
+      a.noiseBurst(d, { t, dur: 0.35, vol: 0.12, type: 'highpass', freq: 2800, release: 0.25 });
+      for (let i = 0; i < 12; i++) a.tone(d, { wave: 'triangle', freq: rand(1800, 5200), t: t + rand(0, 0.35), dur: 0.01, vol: 0.03, attack: 0.001, release: 0.2, pan: rand(-0.5, 0.5) });
+      a.tone(d, { wave: 'sine', freq: 300, freqEnd: 80, slideTime: 0.3, t, dur: 0.3, vol: 0.08, release: 0.1 });
+    },
+    shardSplit(a, d, t) {
+      a.tone(d, { wave: 'sine', freq: 520, freqEnd: 1300, slideTime: 0.1, t, dur: 0.1, vol: 0.05, release: 0.05 });
+      a.tone(d, { wave: 'sine', freq: 700, freqEnd: 1700, slideTime: 0.08, t: t + 0.07, dur: 0.08, vol: 0.04, release: 0.05 });
+    },
+    // rift wraiths: a dry hiss, the static of something coming apart, a RIP in the air, quick slashes
+    wraithHiss(a, d, t) {
+      a.noiseBurst(d, { t, dur: 0.45, vol: 0.05, type: 'bandpass', freq: 5200, Q: 2, attack: 0.08, release: 0.2 });
+      a.tone(d, { wave: 'sawtooth', freq: 120, freqEnd: 90, t, dur: 0.4, vol: 0.025, attack: 0.05, release: 0.2, vibrato: 10, vibratoRate: 23 });
+    },
+    wraithBlink(a, d, t) {
+      for (let i = 0; i < 8; i++) a.noiseBurst(d, { t: t + i * 0.03, dur: 0.02, vol: 0.06, type: 'bandpass', freq: rand(800, 5000), Q: 4, release: 0.015 });
+      a.tone(d, { wave: 'square', freq: 1400, freqEnd: 90, slideTime: 0.3, t, dur: 0.3, vol: 0.025, release: 0.05 });
+    },
+    riftTear(a, d, t) {
+      a.noiseBurst(d, { t, dur: 0.3, vol: 0.14, type: 'bandpass', freq: 600, freqEnd: 4200, Q: 1.2, attack: 0.005, release: 0.2 });
+      a.tone(d, { wave: 'sawtooth', freq: 70, freqEnd: 140, slideTime: 0.15, t, dur: 0.25, vol: 0.06, release: 0.15 });
+      a.tone(d, { wave: 'sine', freq: 1975, freqEnd: 2637, t, dur: 0.15, vol: 0.02, release: 0.1 });
+    },
+    wraithSlash(a, d, t) {
+      a.noiseBurst(d, { t, dur: 0.1, vol: 0.12, type: 'bandpass', freq: 2400, freqEnd: 6000, Q: 1.8, attack: 0.005, release: 0.05 });
+      a.tone(d, { wave: 'triangle', freq: 1800, freqEnd: 900, t, dur: 0.06, vol: 0.025, release: 0.03 });
+    },
+    wraithHurt(a, d, t) {
+      a.tone(d, { wave: 'sawtooth', freq: 260, freqEnd: 170, t, dur: 0.1, vol: 0.04, release: 0.05, vibrato: 30, vibratoRate: 40 });
+      for (let i = 0; i < 3; i++) a.noiseBurst(d, { t: t + i * 0.025, dur: 0.015, vol: 0.04, type: 'bandpass', freq: rand(1500, 4000), Q: 3, release: 0.01 });
+    },
+    wraithDie(a, d, t) {
+      a.tone(d, { wave: 'sawtooth', freq: 300, freqEnd: 50, slideTime: 0.7, t, dur: 0.7, vol: 0.05, release: 0.15, vibrato: 20, vibratoRate: 30 });
+      for (let i = 0; i < 14; i++) a.noiseBurst(d, { t: t + i * 0.04, dur: 0.02, vol: 0.05 * (1 - i / 14), type: 'bandpass', freq: rand(700, 5000), Q: 4, release: 0.015 });
+    },
+    // prism eyes: a rising whine as one takes aim, a click as it locks, a searing beam
+    eyeAim(a, d, t) {
+      a.tone(d, { wave: 'sine', freq: 600, freqEnd: 1900, slideTime: 0.6, t, dur: 0.6, vol: 0.03, attack: 0.05, release: 0.05, vibrato: 20, vibratoRate: 14 });
+      a.tone(d, { wave: 'triangle', freq: 1200, freqEnd: 3800, slideTime: 0.6, t, dur: 0.6, vol: 0.012, attack: 0.1, release: 0.05 });
+    },
+    eyeLock(a, d, t) {
+      a.tone(d, { wave: 'square', freq: 2400, t, dur: 0.03, vol: 0.03, release: 0.02 });
+      a.tone(d, { wave: 'square', freq: 3200, t: t + 0.05, dur: 0.03, vol: 0.03, release: 0.02 });
+    },
+    eyeBeam(a, d, t) {
+      a.tone(d, { wave: 'sawtooth', freq: 880, freqEnd: 820, t, dur: 0.38, vol: 0.04, attack: 0.005, release: 0.12, vibrato: 30, vibratoRate: 50 });
+      a.tone(d, { wave: 'square', freq: 1760, freqEnd: 1700, t, dur: 0.36, vol: 0.02, attack: 0.005, release: 0.1 });
+      a.noiseBurst(d, { t, dur: 0.4, vol: 0.1, type: 'highpass', freq: 3500, attack: 0.005, release: 0.2 });
+      a.tone(d, { wave: 'sine', freq: 120, freqEnd: 60, t, dur: 0.2, vol: 0.12, release: 0.1 });
+    },
+    eyeHurt(a, d, t) {
+      a.tone(d, { wave: 'sine', freq: 1300, freqEnd: 800, t, dur: 0.08, vol: 0.04, release: 0.05 });
+      a.tone(d, { wave: 'triangle', freq: rand(2600, 3400), t, dur: 0.01, vol: 0.025, attack: 0.001, release: 0.12 });
+    },
+    eyeDie(a, d, t) {
+      a.tone(d, { wave: 'sine', freq: 1600, freqEnd: 200, slideTime: 0.5, t, dur: 0.5, vol: 0.04, release: 0.1 });
+      a.noiseBurst(d, { t, dur: 0.3, vol: 0.09, type: 'highpass', freq: 2600, release: 0.2 });
+      for (let i = 0; i < 8; i++) a.tone(d, { wave: 'triangle', freq: rand(2000, 5000), t: t + rand(0, 0.3), dur: 0.01, vol: 0.025, attack: 0.001, release: 0.18 });
+    },
+    // null knights: hollow armour. Clanks, a groan of metal, a shield like a church bell, a crash of iron
+    knightAlert(a, d, t) {
+      a.tone(d, { wave: 'sawtooth', freq: 62, freqEnd: 58, t, dur: 0.6, vol: 0.05, attack: 0.1, release: 0.3, vibrato: 3, vibratoRate: 8 });
+      a.noiseBurst(d, { t, dur: 0.15, vol: 0.05, type: 'bandpass', freq: 1800, Q: 3, release: 0.1 });
+    },
+    knightStep(a, d, t) {
+      a.tone(d, { wave: 'sine', freq: 90, freqEnd: 50, t, dur: 0.07, vol: 0.1, release: 0.05 });
+      a.noiseBurst(d, { t, dur: 0.03, vol: 0.05, type: 'bandpass', freq: rand(2000, 2600), Q: 4, release: 0.04 });
+    },
+    knightLift(a, d, t) {
+      a.noiseBurst(d, { t, dur: 0.6, vol: 0.05, type: 'bandpass', freq: 400, freqEnd: 1400, Q: 2, attack: 0.3, release: 0.1 });
+      a.tone(d, { wave: 'sawtooth', freq: 80, freqEnd: 120, slideTime: 0.6, t, dur: 0.6, vol: 0.04, attack: 0.1, release: 0.1, vibrato: 5, vibratoRate: 12 });
+    },
+    knightSlam(a, d, t) {
+      a.tone(d, { wave: 'sine', freq: 120, freqEnd: 36, t, dur: 0.5, vol: 0.3, release: 0.35 });
+      a.noiseBurst(d, { t, dur: 0.3, vol: 0.16, type: 'lowpass', freq: 1600, freqEnd: 200, release: 0.25 });
+      for (const f of [523, 740, 1108]) a.tone(d, { wave: 'triangle', freq: f, t, dur: 0.02, vol: 0.03, attack: 0.002, release: 0.8 });
+      for (let i = 0; i < 8; i++) a.tone(d, { wave: 'triangle', freq: rand(2400, 4400), t: t + 0.05 + i * 0.05, dur: 0.01, vol: 0.02, attack: 0.001, release: 0.15 });
+    },
+    knightBrace(a, d, t) {
+      a.tone(d, { wave: 'sawtooth', freq: 70, freqEnd: 55, t, dur: 0.4, vol: 0.05, attack: 0.05, release: 0.15, vibrato: 8, vibratoRate: 20 });
+      a.noiseBurst(d, { t, dur: 0.35, vol: 0.05, type: 'lowpass', freq: 500, attack: 0.1, release: 0.1 });
+    },
+    knightBash(a, d, t) {
+      a.noiseBurst(d, { t, dur: 0.35, vol: 0.12, type: 'bandpass', freq: 300, freqEnd: 1600, Q: 1, attack: 0.01, release: 0.2 });
+      a.tone(d, { wave: 'sawtooth', freq: 110, freqEnd: 80, t, dur: 0.35, vol: 0.05, release: 0.15 });
+    },
+    knightWall(a, d, t) {
+      a.tone(d, { wave: 'sine', freq: 110, freqEnd: 34, t, dur: 0.5, vol: 0.28, release: 0.3 });
+      a.noiseBurst(d, { t, dur: 0.4, vol: 0.18, type: 'lowpass', freq: 2000, freqEnd: 200, release: 0.3 });
+      for (const f of [311, 466, 698]) a.tone(d, { wave: 'triangle', freq: f, t, dur: 0.02, vol: 0.04, attack: 0.002, release: 0.9 });
+    },
+    knightBlock(a, d, t) {   // a hit bounces off the shield: a bell, and a ring of glass inside it
+      for (const [f, v] of [[1046, 0.05], [1568, 0.03], [2637, 0.015]]) a.tone(d, { wave: 'triangle', freq: f * rand(0.98, 1.02), t, dur: 0.02, vol: v, attack: 0.002, release: 0.6 });
+      a.noiseBurst(d, { t, dur: 0.04, vol: 0.08, type: 'highpass', freq: 3000, release: 0.04 });
+    },
+    knightHurt(a, d, t) {
+      a.tone(d, { wave: 'triangle', freq: rand(400, 470), t, dur: 0.02, vol: 0.06, attack: 0.002, release: 0.3 });
+      a.tone(d, { wave: 'sawtooth', freq: 90, freqEnd: 70, t, dur: 0.12, vol: 0.04, release: 0.06 });
+    },
+    knightDie(a, d, t) {
+      a.noiseBurst(d, { t, dur: 0.8, vol: 0.14, type: 'lowpass', freq: 2200, freqEnd: 300, release: 0.5 });
+      for (let i = 0; i < 10; i++) a.tone(d, { wave: 'triangle', freq: rand(300, 1400), t: t + i * 0.07 + rand(0, 0.03), dur: 0.02, vol: 0.04, attack: 0.002, release: 0.3, pan: rand(-0.5, 0.5) });
+      a.tone(d, { wave: 'sawtooth', freq: 70, freqEnd: 30, slideTime: 1.0, t, dur: 1.0, vol: 0.05, release: 0.3, vibrato: 4, vibratoRate: 10 });
+    },
     // ---- the Azure Zombie (js/game/boss-azure.js) and its finale (js/game/finale.js) ----
     azureEmerge(a, d, t) {    // the sigil's eye tears open into a portal... (a rush, two drones a semitone apart, a heartbeat from the other side, whispers)
       a.noiseBurst(d, { t, dur: 1.7, vol: 0.1, type: 'bandpass', freq: 160, freqEnd: 1600, Q: 1.6, attack: 1.2, release: 0.6 });
@@ -792,6 +965,91 @@
       a.tone(d, { wave: 'sawtooth', freq: 110, freqEnd: 180, slideTime: 0.5, t, dur: 1.4, vol: 0.12, attack: 0.1, release: 0.5, vibrato: 10, vibratoRate: 20 });
       a.tone(d, { wave: 'sawtooth', freq: 116.5, freqEnd: 190, slideTime: 0.5, t, dur: 1.4, vol: 0.08, attack: 0.1, release: 0.5, vibrato: 12, vibratoRate: 24 });
       a.noiseBurst(d, { t, dur: 1.4, vol: 0.12, type: 'bandpass', freq: 900, freqEnd: 400, Q: 0.8, attack: 0.15, release: 0.8 });
+    },
+    // (its Chaos moves) RIFT POUNCE: static as it comes apart... then it rips out of the air, snarling
+    azureRiftOut(a, d, t) {
+      for (let i = 0; i < 12; i++) a.noiseBurst(d, { t: t + i * 0.035, dur: 0.02, vol: 0.07, type: 'bandpass', freq: rand(600, 5200), Q: 4, release: 0.015 });
+      a.tone(d, { wave: 'sawtooth', freq: 95, freqEnd: 60, slideTime: 0.45, t, dur: 0.45, vol: 0.07, attack: 0.02, release: 0.15, vibrato: 14, vibratoRate: 32 });
+      a.tone(d, { wave: 'square', freq: 1600, freqEnd: 80, slideTime: 0.45, t, dur: 0.45, vol: 0.02, release: 0.05 });
+    },
+    azureRiftPounce(a, d, t) {
+      a.noiseBurst(d, { t, dur: 0.35, vol: 0.16, type: 'bandpass', freq: 400, freqEnd: 3600, Q: 1, attack: 0.005, release: 0.2 });
+      a.tone(d, { wave: 'sawtooth', freq: 150, freqEnd: 80, slideTime: 0.4, t, dur: 0.4, vol: 0.1, attack: 0.01, release: 0.2, vibrato: 16, vibratoRate: 30 });
+      a.tone(d, { wave: 'sine', freq: 2349, freqEnd: 1568, t, dur: 0.2, vol: 0.02, release: 0.1 });
+    },
+    // MAELSTROM: fire gathering round its feet, then a roaring whirlwind (and its gusts as it spins)
+    azureMaelWind(a, d, t) {
+      a.noiseBurst(d, { t, dur: 0.55, vol: 0.1, type: 'bandpass', freq: 200, freqEnd: 1400, Q: 1.4, attack: 0.4, release: 0.08 });
+      a.tone(d, { wave: 'sawtooth', freq: 60, freqEnd: 90, slideTime: 0.55, t, dur: 0.55, vol: 0.06, attack: 0.3, release: 0.05, vibrato: 6, vibratoRate: 18 });
+    },
+    azureMaelstrom(a, d, t) {
+      a.noiseBurst(d, { t, dur: 2.4, vol: 0.12, type: 'bandpass', freq: 500, freqEnd: 900, Q: 0.9, attack: 0.15, release: 0.4 });
+      a.noiseBurst(d, { t, dur: 2.4, vol: 0.05, type: 'highpass', freq: 3000, attack: 0.3, release: 0.4 });
+      a.tone(d, { wave: 'sawtooth', freq: 55, t, dur: 2.4, vol: 0.06, attack: 0.15, release: 0.4, vibrato: 6, vibratoRate: 9 });
+    },
+    azureMaelLoop(a, d, t) { a.noiseBurst(d, { t, dur: 0.25, vol: 0.08, type: 'bandpass', freq: rand(700, 1300), freqEnd: rand(300, 600), Q: 1.4, attack: 0.03, release: 0.15, pan: rand(-0.6, 0.6) }); },
+    // SUPERNOVA: a rising, swelling roar of fire (and the air rushing into it), a whoosh down... and the biggest boom in the abyss
+    azureNovaCharge(a, d, t) {
+      a.noiseBurst(d, { t, dur: 1.9, vol: 0.14, type: 'bandpass', freq: 200, freqEnd: 2600, Q: 1.1, attack: 1.6, release: 0.1 });
+      a.tone(d, { wave: 'sawtooth', freq: 41, freqEnd: 82, slideTime: 1.9, t, dur: 1.9, vol: 0.08, attack: 0.6, release: 0.1, vibrato: 3, vibratoRate: 7 });
+      a.tone(d, { wave: 'sawtooth', freq: 43.6, freqEnd: 87, slideTime: 1.9, t, dur: 1.9, vol: 0.06, attack: 0.6, release: 0.1, vibrato: 4, vibratoRate: 6 });
+      a.tone(d, { wave: 'sine', freq: 660, freqEnd: 1980, slideTime: 1.9, t, dur: 1.9, vol: 0.02, attack: 1.0, release: 0.05 });
+      for (let i = 0; i < 6; i++) a.tone(d, { wave: 'sine', freq: 50, freqEnd: 36, t: t + i * 0.32, dur: 0.14, vol: 0.14 + i * 0.02, release: 0.12 });   // a heartbeat, faster and harder
+    },
+    azureNovaThrow(a, d, t) {
+      a.noiseBurst(d, { t, dur: 0.3, vol: 0.14, type: 'bandpass', freq: 3000, freqEnd: 300, Q: 0.9, attack: 0.02, release: 0.1 });
+      a.tone(d, { wave: 'sawtooth', freq: 180, freqEnd: 60, slideTime: 0.3, t, dur: 0.3, vol: 0.08, release: 0.1 });
+    },
+    // ---- its end, when you carry Chaos: UNMAKE (js/game/finale.js F.chaos) ----
+    unmakeCut(a, d, t) {      // CUT to you: a deep thump, and then near-silence... a thin ringing, like your ears after a blast
+      a.tone(d, { wave: 'sine', freq: 64, freqEnd: 30, t, dur: 0.6, vol: 0.3, release: 0.4 });
+      a.noiseBurst(d, { t, dur: 0.15, vol: 0.08, type: 'lowpass', freq: 700, release: 0.2 });
+      a.tone(d, { wave: 'sine', freq: 3520, t: t + 0.1, dur: 1.5, vol: 0.006, attack: 0.3, release: 0.3 });
+      a.tone(d, { wave: 'sine', freq: 3535, t: t + 0.1, dur: 1.5, vol: 0.005, attack: 0.3, release: 0.3 });
+    },
+    unmakeEyes(a, d, t) {     // your eyes light up: a glassy shimmer of every note at once, and a low hit
+      [1046.5, 1318.5, 1568, 1975.5, 2349, 2793].forEach((f, i) => a.tone(d, { wave: i % 2 ? 'sine' : 'triangle', freq: f, t: t + i * 0.012, dur: 0.02, vol: 0.03, attack: 0.002, release: 1.1 }));
+      a.tone(d, { wave: 'sine', freq: 82, freqEnd: 41, t, dur: 0.5, vol: 0.22, release: 0.3 });
+      a.noiseBurst(d, { t, dur: 0.6, vol: 0.03, type: 'highpass', freq: 6000, attack: 0.01, release: 0.5 });
+    },
+    unmakeZoom(a, d, t) {     // CUT, in on your eyes: a sharp rush of air
+      a.noiseBurst(d, { t, dur: 0.18, vol: 0.08, type: 'bandpass', freq: 600, freqEnd: 4000, Q: 1, attack: 0.005, release: 0.08 });
+      a.tone(d, { wave: 'sine', freq: 50, t, dur: 0.3, vol: 0.18, release: 0.2 });
+    },
+    unmakeWhite(a, d, t) {    // CUT back: it's gone white. A cymbal sucked backwards into a single bright TING
+      a.noiseBurst(d, { t: t - 0.002, dur: 0.05, vol: 0.12, type: 'highpass', freq: 3000, release: 0.05 });
+      for (const [f, v] of [[2093, 0.05], [3136, 0.03], [4186, 0.02]]) a.tone(d, { wave: 'triangle', freq: f, t, dur: 0.02, vol: v, attack: 0.002, release: 1.6 });
+      a.tone(d, { wave: 'sine', freq: 55, freqEnd: 40, t, dur: 1.2, vol: 0.16, attack: 0.01, release: 0.8 });
+    },
+    unmakeSeize(a, d, t) {    // its body jerks: chest out, arms flung wide (a crack, a choked groan)
+      a.noiseBurst(d, { t, dur: 0.05, vol: 0.12, type: 'bandpass', freq: 1800, Q: 2, release: 0.04 });
+      a.tone(d, { wave: 'sawtooth', freq: 120, freqEnd: 150, slideTime: 0.3, t: t + 0.03, dur: 0.4, vol: 0.06, attack: 0.02, release: 0.2, vibrato: 12, vibratoRate: 28 });
+    },
+    unmakeSpark(a, d, t) {    // a light opens in its chest: a pure, high note
+      a.tone(d, { wave: 'sine', freq: 2637, t, dur: 0.02, vol: 0.05, attack: 0.002, release: 1.4 });
+      a.tone(d, { wave: 'sine', freq: 3951, t: t + 0.03, dur: 0.02, vol: 0.025, attack: 0.002, release: 1.0 });
+    },
+    unmakeSwell(a, d, t) {    // ...and swells: a chord of every colour rising, a roar of light under it, faster and faster (1.6 s)
+      const len = 1.6;
+      [261.6, 329.6, 392, 466.2, 587.3].forEach((f, i) => a.tone(d, { wave: i % 2 ? 'sawtooth' : 'triangle', freq: f, freqEnd: f * 2, slideTime: len, t, dur: len, vol: 0.012 + i * 0.002, attack: len * 0.85, release: 0.02, vibrato: f * 0.01, vibratoRate: 6 + i * 2 }));
+      a.noiseBurst(d, { t, dur: len, vol: 0.12, type: 'bandpass', freq: 300, freqEnd: 5000, Q: 0.9, attack: len * 0.95, release: 0.02 });
+      a.tone(d, { wave: 'sine', freq: 40, freqEnd: 80, slideTime: len, t, dur: len, vol: 0.14, attack: len * 0.6, release: 0.02 });
+      for (let i = 0; i < 10; i++) a.tone(d, { wave: 'sine', freq: 52, freqEnd: 38, t: t + len * (1 - Math.pow(0.78, i + 1)) * 1.05, dur: 0.1, vol: 0.12 + i * 0.012, release: 0.08 });   // heartbeats, closer and closer
+    },
+    unmakeBoom(a, d, t) {     // BOOM. Nothing but dust (a blast, then a long, soft hiss of it falling)
+      braam(a, d, t, [41.2, 55, 82.41, 110], { vol: 0.11, len: 2.2, open: 3200, close: 150, sag: 0.88 });
+      a.tone(d, { wave: 'sine', freq: 110, freqEnd: 20, slideTime: 1.8, t, dur: 1.8, vol: 0.42, release: 1.0 });
+      a.noiseBurst(d, { t, dur: 0.12, vol: 0.26, type: 'highpass', freq: 2200, release: 0.15 });
+      a.noiseBurst(d, { t, dur: 1.4, vol: 0.3, type: 'lowpass', freq: 4000, freqEnd: 120, release: 1.2 });
+      a.noiseBurst(d, { t: t + 0.5, dur: 2.4, vol: 0.05, type: 'highpass', freq: 3500, attack: 0.3, release: 1.6 });   // the dust, coming down
+      [2093, 2637, 3136].forEach((f, i) => a.tone(d, { wave: 'triangle', freq: f, t: t + 0.02 + i * 0.03, dur: 0.02, vol: 0.025, attack: 0.002, release: 1.8 }));
+    },
+    azureNovaBoom(a, d, t) {
+      braam(a, d, t, [41.2, 61.7, 82.41, 87.31], { vol: 0.1, len: 1.8, open: 2400, close: 160, sag: 0.9 });
+      a.tone(d, { wave: 'sine', freq: 90, freqEnd: 22, slideTime: 1.6, t, dur: 1.6, vol: 0.4, release: 0.9 });
+      a.noiseBurst(d, { t, dur: 1.5, vol: 0.3, type: 'lowpass', freq: 3000, freqEnd: 100, release: 1.2 });
+      a.noiseBurst(d, { t, dur: 0.1, vol: 0.2, type: 'highpass', freq: 2600, release: 0.15 });
+      for (let i = 0; i < 20; i++) a.noiseBurst(d, { t: t + 0.1 + Math.random() * 1.2, dur: 0.012, vol: 0.05, type: 'bandpass', freq: rand(1600, 4200), Q: 3, release: 0.02, pan: rand(-0.7, 0.7) });
     },
     // ---- the lift out of the abyss (js/game/sky-launch.js), the launch and the fall (js/game/world-fall.js), Normalton
     liftButton(a, d, t) {     // click... beep boop

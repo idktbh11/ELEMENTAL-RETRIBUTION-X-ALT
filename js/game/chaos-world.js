@@ -5,13 +5,20 @@
  *   - every few seconds reality glitches (the screen tears sideways for a moment)
  *   - a faint, shifting rainbow tint over everything
  *   - the 7 worlds look stranger (js/game/level-void.js)
- *   - monsters are tougher (HARDER below; applied in ERX.Enemies.create)
+ *   - monsters are tougher, hit harder and move faster (HARDER below; applied in ERX.Enemies.create:
+ *     speed runs their whole brain quicker, so they walk, wind up and recover faster; the Azure
+ *     Zombie's own moves hit harder by `damage` too)
+ *   - World 1 itself reacts: the thing behind the bars in the old cave is a LOT more urgent about
+ *     you leaving, the Deeper Ends' trial is four waves of things that aren't there for anyone else
+ *     (js/game/enemies-rift.js), and the Azure Zombie has three more moves, its own music and its
+ *     own death (js/game/boss-azure.js, js/game/finale.js)
  * Only after the reveal, i.e. once you actually have an element.
  */
 (function (ERX) {
   'use strict';
 
-  const HARDER = { hp: 1.25, damage: 1.2 };
+  const HARDER = { hp: 1.25, damage: 1.25, speed: 1.15 };
+  const NORMAL = { hp: 1, damage: 1, speed: 1 };
   const hash = (n) => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); };
   const rainbow = (t) => 'hsl(' + Math.round(((t * 120) % 360 + 360) % 360) + ',95%,65%)';
 
@@ -21,7 +28,7 @@
     on(g) { const el = g && g.element && g.element(); return !!el && el.id === 'chaos'; },
 
     /** Stat multipliers for monsters (1 for everyone else). */
-    difficulty(g) { return ChaosWorld.on(g) ? HARDER : { hp: 1, damage: 1 }; },
+    difficulty(g) { return ChaosWorld.on(g) ? HARDER : NORMAL; },
 
     /** Drawn over the world view (screen space). */
     render(c, g, vw, vh) {

@@ -160,7 +160,9 @@
         gr.addColorStop(0, 'rgba(4,2,6,0.55)'); gr.addColorStop(1, 'rgba(4,2,6,0.97)');
         ctx.fillStyle = gr; ctx.fillRect(bx + 14, top, 12 * TS, floor - top);
         this.drawEyes(ctx, ox, oy);
-        this.drawBars(ctx, bx, top, floor);
+        // (with Chaos, the bars rattle in their sockets while it talks: story-world.js theBars sets rattle)
+        const shake = this.rattle ? Math.round(Math.sin(this.eyes.t * 61) * 1.2) : 0;
+        this.drawBars(ctx, bx + shake, top, floor);
       }
       if (this.crack) {
         const k = Math.min(1, this.crack.t / 1.1);
@@ -197,24 +199,28 @@
     drawEyes(ctx, ox, oy) {
       const e = this.eyes;
       if (!e.on) return;
-      const open = Math.min(1, e.t / 0.5) * (Math.floor(e.t * 10) % 37 === 0 ? 0 : 1);
-      const x = Math.round(e.x + ox), y = Math.round(e.y + oy);
-      const glow = ctx.createRadialGradient(x + 4, y, 1, x + 4, y, 26);
-      glow.addColorStop(0, 'rgba(90,170,255,' + (0.45 * open).toFixed(3) + ')'); glow.addColorStop(1, 'rgba(90,170,255,0)');
-      ctx.fillStyle = glow; ctx.fillRect(x - 24, y - 26, 56, 52);
+      // with Chaos (e.urgent) they snap open, wide, and they don't blink: they tremble, and they burn brighter
+      const urgent = !!e.urgent;
+      const open = urgent ? Math.min(1, e.t / 0.12) : Math.min(1, e.t / 0.5) * (Math.floor(e.t * 10) % 37 === 0 ? 0 : 1);
+      const jx = urgent ? Math.round(Math.sin(e.t * 47) * 0.8) : 0, jy = urgent ? Math.round(Math.sin(e.t * 39 + 1) * 0.6) : 0;
+      const x = Math.round(e.x + ox) + jx, y = Math.round(e.y + oy) + jy, R = urgent ? 34 : 26;
+      const glow = ctx.createRadialGradient(x + 4, y, 1, x + 4, y, R);
+      glow.addColorStop(0, 'rgba(90,170,255,' + ((urgent ? 0.6 + 0.12 * Math.sin(e.t * 18) : 0.45) * open).toFixed(3) + ')'); glow.addColorStop(1, 'rgba(90,170,255,0)');
+      ctx.fillStyle = glow; ctx.fillRect(x - R, y - R, 2 * R + 8, 2 * R);
       if (open <= 0) return;
-      const h = Math.max(1, Math.round(open * 2));
+      const h = Math.max(1, Math.round(open * (urgent ? 3 : 2)));
       for (const dx of [0, 8]) {
         ctx.fillStyle = '#2a6aff'; ctx.fillRect(x + dx - 1, y - h + 1, 4, h);
         ctx.fillStyle = '#9ad8ff'; ctx.fillRect(x + dx, y - h + 1, 2, h);
         ctx.fillStyle = '#ffffff'; ctx.fillRect(x + dx, y, 1, 1);
+        if (urgent) { ctx.fillStyle = '#ffffff'; ctx.fillRect(x + dx, y - 1, 1, 1); ctx.fillStyle = '#5aaaff'; ctx.fillRect(x + dx - 2, y - 1, 1, 1); ctx.fillRect(x + dx + 3, y - 1, 1, 1); }   // wide open: the whites show
       }
     }
 
     /** Their glow cuts through the dark. */
     liveLights() {
       const e = this.eyes;
-      return e.on ? [{ x: e.x + 4, y: e.y, r: 30, color: '#5aaaff', intensity: Math.min(1, e.t / 0.5) }] : [];
+      return e.on ? [{ x: e.x + 4, y: e.y, r: e.urgent ? 42 : 30, color: '#5aaaff', intensity: Math.min(1, e.t / (e.urgent ? 0.12 : 0.5)) }] : [];
     }
   }
 

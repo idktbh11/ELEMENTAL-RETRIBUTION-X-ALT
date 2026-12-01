@@ -6,13 +6,17 @@
  *              gold): it's a test, not a buffet. Each wave you clear lights a rune on the
  *              great door at the far end; light all six and it grinds open. Die in there
  *              and you start again from the wave you were on.
+ *              Carrying CHAOS? Then it's only FOUR waves... of things that don't come through
+ *              for anyone else (js/game/enemies-rift.js: shard slimes, rift wraiths, prism eyes,
+ *              null knights), all of them a lot tougher. The portals come in white and rainbow,
+ *              and the door only has four runes.
  *   THE TORCH  past the door it's pitch black. There's a torch on the wall by the door:
  *              take it, and you carry it, lighting the dark around you.
  *   THE BONES  the corridor's floor is skulls. Skulls and bones and skeletons, all the
  *              way along. Far in, they start to shake... then they fall, and you fall
  *              with them (js/game/abyss-fall.js takes it from there).
  *
- *   ERX.DeeperTrial = { Trial, Torch, Bones, WAVES, boneArt }
+ *   ERX.DeeperTrial = { Trial, Torch, Bones, WAVES, CHAOS_WAVES, boneArt }
  */
 (function (ERX) {
   'use strict';
@@ -40,9 +44,26 @@
     'Watch your feet.',
     'All of them. At once.',
   ];
+  // ...and with Chaos: four waves, and nothing you've met before (js/game/enemies-rift.js)
+  const CHAOS_WAVES = [
+    ['shardSlime', 'shardSlime', 'shardSlime', 'riftWraith'],
+    ['prismEye', 'prismEye', 'riftWraith', 'shardSlime', 'shardSlime'],
+    ['nullKnight', 'riftWraith', 'riftWraith', 'prismEye', 'shardSlime'],
+    ['nullKnight', 'nullKnight', 'riftWraith', 'riftWraith', 'prismEye', 'prismEye', 'shardSlime', 'shardSlime'],
+  ];
+  const CHAOS_SUBS = [
+    'Glass that bites.',
+    'Do not stand in the light.',
+    'It does not flinch.',
+    'Everything that is left.',
+  ];
+  const AIR = { bat: true, prismEye: true };   // these come out of their portals already flying
   const PORTAL = 0.8;       // a portal swirls this long before its monster steps out
   // the six runes on the door (3 x 4 glyphs, a row of bits each)
   const GLYPHS = [[7, 2, 2, 7], [5, 7, 5, 5], [6, 5, 6, 5], [7, 1, 2, 4], [2, 7, 2, 5], [5, 2, 5, 2]];
+  // (Chaos: four, and stranger)
+  const CHAOS_GLYPHS = [[5, 2, 5, 5], [7, 5, 2, 7], [2, 5, 7, 2], [6, 3, 6, 3]];
+  const hue = (h) => 'hsl(' + Math.round(((h % 360) + 360) % 360) + ',100%,68%)';
 
   /** Fill an ellipse with rows of rectangles (crisp pixels). */
   function fillEllipse(ctx, cx, cy, rx, ry, col) {
@@ -59,11 +80,12 @@
     /** def: { gateTx, gateRows: [top, bottom], x0, x1 (the arena, tiles [x0, x1)), doorTx, doorRows } */
     constructor(level, def) {
       this.L = level; this.def = def;
-      this.state = 'idle';     // idle -> intro (the gate) -> between / fight (x6) -> open (the door) -> done
+      this.state = 'idle';     // idle -> intro (the gate) -> between / fight (x6, or x4 with Chaos) -> open (the door) -> done
       this.wave = 0;           // waves cleared so far
       this.t = 0; this.pause = 0;
       this.portals = [];       // monsters on their way in
       this.mains = [];         // this wave's monsters (not the little slimes that split off them)
+      this.chaos = false;      // carrying Chaos? (syncChaos: the waves, the runes and the sign follow it)
       this.runeT = WAVES.map(() => -1);   // how long since each rune lit (-1: still dark)
       this.door = 0;           // 0 shut .. 1 slid all the way up into the rock
       this.doorOpening = false;
@@ -73,7 +95,27 @@
     get x0() { return this.def.x0 * TS; }
     get x1() { return this.def.x1 * TS; }
     get running() { return this.state === 'between' || this.state === 'fight'; }
-    get cleared() { return this.wave >= WAVES.length; }
+    /** Tonight's waves: the usual six, or (Chaos) four of the rift's. */
+    get waves() { return this.chaos ? CHAOS_WAVES : WAVES; }
+    get subs() { return this.chaos ? CHAOS_SUBS : WAVE_SUBS; }
+    get glyphs() { return this.chaos ? CHAOS_GLYPHS : GLYPHS; }
+    get cleared() { return this.wave >= this.waves.length; }
+
+    /** Carrying Chaos or not (only ever changes between fights: the admin's element switch). */
+    syncChaos(g) {
+      const on = !!(ERX.ChaosWorld && ERX.ChaosWorld.on(g));
+      if (on === this.chaos || this.running || this.state === 'intro' || this.state === 'open') return;
+      this.chaos = on;
+      const n = this.waves.length, done = this.state === 'done';
+      this.runeT = this.waves.map(() => (done ? 99 : -1));
+      this.wave = done ? n : 0;
+      // and the sign outside says so (somebody's been at it)
+      const sign = this.L.signs && this.L.signs.find((s) => /^THE TRIAL/.test(s.text));
+      if (sign) {
+        if (!sign.plain) sign.plain = sign.text;
+        sign.text = on ? 'THE TRIAL\nFour waves. No reward.\n(The "Six" has been scratched out.\nSomething else is down here today.)' : sign.plain;
+      }
+    }
 
     setDoorSolid(on) {
       const d = this.def;
@@ -91,8 +133,8 @@
     /** Already beaten (a save from after the trial): the gate down, every rune lit, the door open. */
     snapDone() {
       this.state = 'done';
-      this.wave = WAVES.length;
-      this.runeT = WAVES.map(() => 99);
+      this.wave = this.waves.length;
+      this.runeT = this.waves.map(() => 99);
       this.door = 1;
       this.setDoorSolid(false);
       this.gate.snap(false);
@@ -101,6 +143,7 @@
 
     update(dt, g) {
       const p = g.player;
+      this.syncChaos(g);
       this.t += dt;
       for (let i = 0; i < this.runeT.length; i++) if (this.runeT[i] >= 0) this.runeT[i] += dt;
       // the door, grinding up into the rock
@@ -140,7 +183,7 @@
     }
 
     startWave(g) {
-      const n = this.wave, list = WAVES[n], p = g.player, L = this.L;
+      const n = this.wave, list = this.waves[n], p = g.player, L = this.L;
       this.state = 'fight';
       this.mains = [];
       // portals open around the arena: not right on top of you, and not on top of each other
@@ -152,12 +195,12 @@
           if (Math.abs(x - p.cx) > 80 && xs.every((o) => Math.abs(o - x) > 26)) break;
         }
         xs.push(x);
-        const air = type === 'bat';
+        const air = !!AIR[type];
         this.portals.push({ type, x, y: air ? L.floorY - U.lerp(70, 115, Math.random()) : L.floorY, air, t: -i * 0.22 });
       });
-      g.setObjective('WAVE ' + (n + 1) + ' OF ' + WAVES.length, () => this.mains.filter((e) => e.dead).length, list.length);
-      g.banner = { title: 'WAVE ' + (n + 1), sub: WAVE_SUBS[n], t: 0, dur: 2.2 };
-      sfx('trialWave');
+      g.setObjective('WAVE ' + (n + 1) + ' OF ' + this.waves.length, () => this.mains.filter((e) => e.dead).length, list.length);
+      g.banner = { title: 'WAVE ' + (n + 1), sub: this.subs[n], t: 0, dur: 2.2 };
+      sfx(this.chaos ? 'trialWaveChaos' : 'trialWave');
     }
 
     /** A portal finishes swirling: out steps a monster (worth nothing: see ERX.Enemies.create's noReward). */
@@ -165,14 +208,18 @@
       pt.done = true;
       const e = ERX.Enemies.create(g, { type: pt.type, x: pt.x, zone: 'trial', noReward: true });
       if (!e) return;
-      if (pt.air) { e.state = 'fly'; e.modeT = 0; e.x = pt.x - e.w / 2; e.y = pt.y - e.h / 2; }   // bats come out flying
+      if (pt.air) {
+        // bats (and prism eyes) come out flying
+        e.x = pt.x - e.w / 2; e.y = pt.y - e.h / 2;
+        if (e.airborne) e.airborne(); else { e.state = 'fly'; e.modeT = 0; }
+      }
       e.facing = g.player.cx < e.cx ? -1 : 1;
       g.enemies.push(e);
       this.mains.push(e);
       for (let i = 0; i < 18; i++) {
         g.fx.add({
           x: pt.x + U.lerp(-7, 7, Math.random()), y: pt.y - (pt.air ? 0 : 6) + U.lerp(-6, 6, Math.random()), vx: U.lerp(-50, 50, Math.random()), vy: U.lerp(-80, 10, Math.random()),
-          life: U.lerp(0.35, 0.7, Math.random()), color: i % 3 ? '#8a4ad8' : '#e8c8ff', size: Math.random() < 0.4 ? 2 : 1, fadeOut: 0.3,
+          life: U.lerp(0.35, 0.7, Math.random()), color: this.chaos ? (i % 3 ? hue(i * 47 + this.t * 200) : '#ffffff') : i % 3 ? '#8a4ad8' : '#e8c8ff', size: Math.random() < 0.4 ? 2 : 1, fadeOut: 0.3,
         });
       }
       sfx('portalPop', { minGap: 0.05 });
@@ -209,23 +256,26 @@
     // ---------------------------------------------------------- drawing
     /** Purple vortexes: flat on the floor (or round, in mid-air for bats), swirling open. */
     drawPortals(ctx, cam) {
+      // (Chaos: the rift's portals: white rims, black through the middle, every colour swirling round)
+      const ch = this.chaos, t = this.t;
       for (const pt of this.portals) {
         if (pt.t < 0) continue;
         const k = Math.min(1, pt.t / PORTAL), x = Math.round(pt.x) - cam.ix, y = Math.round(pt.y) - cam.iy - (pt.air ? 0 : 2);
         const r = 3 + k * 9, sq = pt.air ? 1 : 0.35;
         const gl = ctx.createRadialGradient(x, y, 1, x, y, r * 3);
-        gl.addColorStop(0, C.rgba('#c47aff', 0.8 * k)); gl.addColorStop(1, C.rgba('#b46aff', 0));
+        gl.addColorStop(0, C.rgba(ch ? '#ffffff' : '#c47aff', (ch ? 0.6 : 0.8) * k)); gl.addColorStop(1, C.rgba(ch ? '#d8d0ff' : '#b46aff', 0));
         ctx.fillStyle = gl; ctx.fillRect(x - r * 3, y - r * 3, r * 6, r * 6);
-        fillEllipse(ctx, x, y, r, Math.max(1, r * sq), '#7a3ad0');                  // the rim...
-        fillEllipse(ctx, x, y, r * 0.75, Math.max(1, r * 0.75 * sq), '#120620');   // ...and the dark in the middle
+        if (ch) fillEllipse(ctx, x, y, r + 1, Math.max(1, (r + 1) * sq), hue(t * 240 + pt.x));   // a rim of shifting colour round it
+        fillEllipse(ctx, x, y, r, Math.max(1, r * sq), ch ? '#f4f2ff' : '#7a3ad0');                  // the rim...
+        fillEllipse(ctx, x, y, r * 0.75, Math.max(1, r * 0.75 * sq), ch ? '#030206' : '#120620');   // ...and the dark in the middle
         for (let i = 0; i < 24; i++) {
           const a = (i / 24) * Math.PI * 2 + pt.t * 7 * (i % 2 ? 1 : -1), rr = r * (0.45 + 0.55 * (((i * 7) % 5) / 4));
-          ctx.fillStyle = i % 4 === 0 ? '#ffffff' : i % 2 ? '#d8a8ff' : '#a060f0';
+          ctx.fillStyle = ch ? (i % 4 === 0 ? '#ffffff' : hue(i * 15 + t * 300)) : i % 4 === 0 ? '#ffffff' : i % 2 ? '#d8a8ff' : '#a060f0';
           ctx.fillRect(Math.round(x + Math.cos(a) * rr), Math.round(y + Math.sin(a) * rr * sq), 1, 1);
         }
         // sparks rising out of it
         ctx.fillStyle = '#d8b0ff';
-        for (let i = 0; i < 4; i++) { const s = (pt.t * 1.6 + i / 4) % 1; ctx.globalAlpha = 1 - s; ctx.fillRect(Math.round(x + Math.sin(i * 2.4 + pt.t * 3) * r * 0.6), Math.round(y - s * 22 * k), 1, 2); }
+        for (let i = 0; i < 4; i++) { const s = (pt.t * 1.6 + i / 4) % 1; if (ch) ctx.fillStyle = hue(i * 90 + t * 200); ctx.globalAlpha = 1 - s; ctx.fillRect(Math.round(x + Math.sin(i * 2.4 + pt.t * 3) * r * 0.6), Math.round(y - s * 22 * k), 1, 2); }
         ctx.globalAlpha = 1;
       }
     }
@@ -260,11 +310,13 @@
       // the eye in the middle (opens when all six are lit)
       R(cx - 3, cy - 1, 6, 3, '#0c0a14');
       if (all) { R(cx - 2, cy, 4, 1, '#e8c8ff'); R(cx - 1, cy - 1, 2, 3, '#b46aff'); }
-      // six runes: dark grooves until their wave is beaten, then they flare and glow
-      GLYPHS.forEach((rows, i) => {
-        const ang = -Math.PI / 2 + (i / 6) * Math.PI * 2, rx = Math.round(cx + Math.cos(ang) * 10) - 1, ry = Math.round(cy + Math.sin(ang) * 10) - 2;
+      // six runes (four, with Chaos): dark grooves until their wave is beaten, then they flare and glow
+      // (Chaos's runes glow in every colour, running round the circle)
+      const G = this.glyphs, n = G.length;
+      G.forEach((rows, i) => {
+        const ang = -Math.PI / 2 + (i / n) * Math.PI * 2, rx = Math.round(cx + Math.cos(ang) * 10) - 1, ry = Math.round(cy + Math.sin(ang) * 10) - 2;
         const lt = this.runeT[i], lit = lt >= 0;
-        const col = !lit ? '#0c0a12' : lt < 0.25 ? '#ffffff' : Math.sin(t * 3 + i) > 0.85 ? '#f0dcff' : '#c88aff';
+        const col = !lit ? '#0c0a12' : lt < 0.25 ? '#ffffff' : this.chaos ? hue(t * 120 + i * 90) : Math.sin(t * 3 + i) > 0.85 ? '#f0dcff' : '#c88aff';
         R(rx - 1, ry - 1, 5, 6, lit ? '#2a1450' : '#1a1626');
         rows.forEach((bits, ry2) => {
           for (let b = 0; b < 3; b++) {
@@ -415,5 +467,5 @@
     }
   }
 
-  ERX.DeeperTrial = { Trial, Torch, Bones, WAVES, boneArt, boneCv, fillEllipse };
+  ERX.DeeperTrial = { Trial, Torch, Bones, WAVES, CHAOS_WAVES, boneArt, boneCv, fillEllipse };
 })(window.ERX = window.ERX || {});

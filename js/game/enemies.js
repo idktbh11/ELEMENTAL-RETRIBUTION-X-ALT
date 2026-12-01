@@ -169,7 +169,7 @@
       this._updateStatus(dt);
       if (this.dead) return;
       if (this.stunned()) this.stunnedPhysics(dt);
-      else this.think(dt * this.slowMult());
+      else this.think(dt * this.slowMult() * (this.speedMul || 1));   // (speedMul: Chaos makes everything a bit quicker)
       if (!this.dead) this.contact();
     }
 
@@ -1334,6 +1334,8 @@
       // tougher, all of them (see HP_MULT)
       if (spawn.type !== 'dummy' && spawn.type !== 'barricade' && !e.boss && !e.fixedHp && e.maxHp) { e.maxHp = Math.round(e.maxHp * HP_MULT); e.hp = e.maxHp; }
       if (d && d.hp !== 1) { e.maxHp = Math.round(e.maxHp * d.hp); e.hp = e.maxHp; if (e.damage) e.damage = Math.round(e.damage * d.damage); }
+      // ...and they're quicker about everything (Enemy.update runs their brain faster), and the boss's own moves hit harder
+      if (d && spawn.type !== 'barricade') { e.speedMul = d.speed || 1; e.power = d.damage || 1; }
       // spawn.noReward: worth nothing when it dies, no XP and no gold (the Deeper Ends' trial waves)
       if (spawn.noReward) { e.noReward = true; e.xp = 0; e.gold = 0; }
       return e;
