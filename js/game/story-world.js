@@ -263,9 +263,8 @@
   function* deeperArrival(g) {
     const p = g.player, L = g.level;
     g.lockControls(true);
-    // hang in the dark a moment while it fades in... then drop the last bit
-    const t0 = g.t;
-    yield () => { p.placeAt(L.landX, L.floorY - 280); p.vx = 0; p.vy = 0; return g.t - t0 > 0.7 ? true : undefined; };
+    // straight down the last bit (no hanging in the air)
+    p.placeAt(L.landX, L.floorY - 280); p.vx = 0;
     p.vy = 120;
     yield () => (p.onGround ? true : undefined);
     // THUD
@@ -338,8 +337,8 @@
   function* abyssArrival(g) {
     const p = g.player, L = g.level;
     g.lockControls(true);
-    const t0 = g.t;
-    yield () => { p.placeAt(L.landX, L.floorY - 300); p.vx = 0; p.vy = 0; return g.t - t0 > 0.8 ? true : undefined; };
+    // straight down (no hanging in the air)
+    p.placeAt(L.landX, L.floorY - 300); p.vx = 0;
     p.vy = 160;
     yield () => (p.onGround ? true : undefined);
     g.checkpoint = { x: p.cx, y: p.feet };
