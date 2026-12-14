@@ -132,6 +132,7 @@
       this.checkshot = null;
       this.ripples = [];
       this.effects = [];
+      if (ERX.VFX) ERX.VFX.reset(this);   // (particles, marks on the ground, ripples: js/render/vfx.js)
       this.cine = null;
       this.cutscene = null;       // a boss's finale (js/game/finale.js)
       this.liftRide = null;       // the lift out of the abyss (js/game/sky-launch.js)
@@ -1112,6 +1113,7 @@
         if (this.gift) this.gift.t += dt;
         for (const fx of this.effects) fx.update(dt);
         this.effects = this.effects.filter((fx) => !fx.dead);
+        if (ERX.VFX) ERX.VFX.update(this, dt);
       }
       this.fx.update(dt);
       this.confetti.update(dt);
@@ -1468,6 +1470,7 @@
       out.push({ x: this.player.cx, y: this.player.y + 10, r: 34, color: null, intensity: 1 });
       if (this.level.liveLights) for (const l of this.level.liveLights(this)) out.push(l);
       if (this.cutscene) for (const l of this.cutscene.lights()) out.push(l);
+      if (ERX.VFX) for (const l of ERX.VFX.takeLamps(this)) out.push(l);   // moves light up dark places
       if (this.checkshot) out.push({ x: this.checkshot.x, y: this.checkshot.y - 26, r: this.checkshot.on ? 64 : 26, color: '#c89aff', intensity: 1 });
       const o = this.orb;
       if (o && o.state !== 'gone') out.push({ x: o.x, y: o.y, r: 96, color: ORB_LIGHTS[Math.floor(t * 3) % 6], intensity: 0.9 + 0.1 * Math.sin(t * 5) });
@@ -1516,7 +1519,8 @@
       if (this.levelId === 'void') this._renderVoidThings(c, cam);
       if (this.level.drawLive) this.level.drawLive(c, cam, this);
       if (this.checkshot) this._renderCheckshot(c, cam);
-      for (const fx of this.effects) if (BACK_FX[fx.kind]) fx.render(c, cam);
+      if (ERX.VFX) ERX.VFX.renderDecals(c, this, -cam.ix, -cam.iy);   // scorch marks, puddles, frost...
+      for (const fx of this.effects) if (BACK_FX[fx.kind] || fx.layer === 'back') fx.render(c, cam);   // (layer 'back': behind everyone)
       if (this.dummy) this.dummy.render(c, cam);
       for (const e of this.enemies) e.render(c, cam);
       for (const b of this.bolts) b.render(c, cam);
@@ -1528,11 +1532,13 @@
       if (this.gift) this._renderGift(c, cam);
       // awakened moves go on the glow layer (js/game/abilities.js, Glow); everything else straight onto the view
       // (un-awakened element moves go on the lighter bold layer: Bold, same file)
-      const Glow = ERX.Abilities.Glow, Bright = ERX.Abilities.Bright, Bold = ERX.Abilities.Bold;
-      let glow = null, glowCol = null, bright = null, brightCol = null, bold = null;
+      // (awakened moves drawn with the VFX toolkit go on the aura layer: just the bloom, so they stay sharp)
+      const Glow = ERX.Abilities.Glow, Aura = ERX.Abilities.Aura, Bright = ERX.Abilities.Bright, Bold = ERX.Abilities.Bold;
+      let glow = null, glowCol = null, aura = null, auraCol = null, bright = null, brightCol = null, bold = null;
       for (const fx of this.effects) {
-        if (BACK_FX[fx.kind] || fx.layer === 'screen') continue;
+        if (BACK_FX[fx.kind] || fx.layer === 'screen' || fx.layer === 'back') continue;
         if (Glow.wants(fx)) { if (!glow) { glow = Glow.begin(vw, vh); glowCol = fx.pal && fx.pal.c; } fx.render(glow, cam); }
+        else if (Aura.wants(fx)) { if (!aura) { aura = Aura.begin(vw, vh); auraCol = fx.pal && fx.pal.c; } fx.render(aura, cam); }
         else if (Bright.wants(fx)) { if (!bright) { bright = Bright.begin(vw, vh); brightCol = fx.pal && fx.pal.c; } fx.render(bright, cam); }
         else if (Bold.wants(fx)) { if (!bold) bold = Bold.begin(vw, vh); fx.render(bold, cam); }
         else fx.render(c, cam);
@@ -1540,6 +1546,8 @@
       if (bold) Bold.end(c);
       if (bright) Bright.end(c, brightCol || '#ffffff');
       if (glow) Glow.end(c, glowCol || '#ffffff');
+      if (aura) Aura.end(c, auraCol || '#ffffff');
+      if (ERX.VFX) { ERX.VFX.renderParts(c, this, -cam.ix, -cam.iy); ERX.VFX.flush(c); }   // particles, then the moves' light on top
       for (const fx of this.effects) if (fx.layer === 'screen') { if (fx.kind === 'custom') fx.render(c, cam); else ERX.Abilities.renderScreen(c, fx, vw, vh); }
       if (this.frontLayer) c.drawImage(this.frontLayer, -cam.ix, -cam.iy);
       if (this.level.drawFog) this.level.drawFog(c, cam, vw, vh, this);   // fog over the world (world 1's fog zone), under the numbers
@@ -1550,6 +1558,7 @@
       for (const f of this.floats) F.draw(c, f.text, f.x - cam.ix, f.y - cam.iy, { color: f.color, outline: T.ink, align: 'center', alpha: f.dur ? U.clamp((f.dur - f.t) / 0.6, 0, 1) : 1 - f.t / 0.9 });
       this.lighting.render(c, cam, vw, vh, this.darkness, this._lights());
       ERX.ChaosWorld.render(c, this, vw, vh);
+      if (ERX.VFX) ERX.VFX.post(c, this, this.view, vw, vh, -cam.ix, -cam.iy);   // ripples, heat haze, coloured flashes
       if (this.cutscene) this.cutscene.drawWorld(c, cam);
       if (this.flashT > 0) { c.fillStyle = 'rgba(255,255,255,' + Math.min(0.85, this.flashT * 2.5).toFixed(3) + ')'; c.fillRect(0, 0, vw, vh); }
       if (this.impactT > 0) {
@@ -1565,6 +1574,7 @@
       if (this.cine) {
         // zoomed in on you (the ultimate cutscene)
         this.cine.drawWorld(c, cam);
+        if (ERX.VFX) ERX.VFX.flush(c);
         const z = this.cine.zoom(), sw = vw / z, sh = vh / z;
         const px = this.player.cx - cam.ix, py = this.player.y + 6 - (this.player.cineLift || 0) - cam.iy;
         const sx = U.clamp(px - sw / 2, 0, vw - sw), sy = U.clamp(py - sh / 2, 0, vh - sh);

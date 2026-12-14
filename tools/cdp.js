@@ -115,8 +115,9 @@ async function launch(opts = {}) {
       if (r.exceptionDetails) throw new Error('eval failed: ' + (r.exceptionDetails.exception ? r.exceptionDetails.exception.description : r.exceptionDetails.text));
       return r.result.value;
     },
-    async screenshot(file) {
-      const r = await send('Page.captureScreenshot', { format: 'png' });
+    /** clip (optional): { x, y, width, height } in CSS pixels, to save just that part of the page. */
+    async screenshot(file, clip) {
+      const r = await send('Page.captureScreenshot', clip ? { format: 'png', clip: Object.assign({ scale: 1 }, clip) } : { format: 'png' });
       fs.writeFileSync(file, Buffer.from(r.data, 'base64'));
     },
     async key(code, mods = {}) {

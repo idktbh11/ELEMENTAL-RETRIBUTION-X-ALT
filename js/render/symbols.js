@@ -264,9 +264,15 @@
     ELEMENT, GLYPH, ICONS,
     /** Icon name for an element's skill slot ('s1'..'s5'). */
     iconOf(elId, slot, awakened) {
-      const kit = awakened && ERX.Awakening && ERX.Awakening.kit(elId);
+      const kit = awakened ? ERX.Awakening && ERX.Awakening.kit(elId) : ERX.Kits && ERX.Kits[elId];
       const list = kit && kit.icons ? kit.icons : ICONS[elId];
       return list ? list[+slot.slice(1) - 1] : null;
+    },
+    /** The 9x9 pattern for an icon name: a kit can bring its own (kit.glyphs: { name: 'row/row/...' }). */
+    glyph(elId, name, awakened) {
+      const kit = awakened ? ERX.Awakening && ERX.Awakening.kit(elId) : ERX.Kits && ERX.Kits[elId];
+      const own = kit && kit.glyphs && kit.glyphs[name];
+      return own ? (Array.isArray(own) ? own : (kit.glyphs[name] = S(own))) : GLYPH[name];
     },
 
     element(ctx, elId, cx, cy, scale, o) {
@@ -285,11 +291,20 @@
 
     move(ctx, elId, slot, cx, cy, scale, o) {
       o = o || {};
-      const rows = GLYPH[Symbols.iconOf(elId, slot, o.awakened)]; if (!rows) return;
+      const rows = Symbols.glyph(elId, Symbols.iconOf(elId, slot, o.awakened), o.awakened); if (!rows) return;
       const frame = elId === 'chaos' ? Math.floor((o.t || 0) * 8) % 12 : 0;
       put(ctx, bake(rows, elId, o.dim, frame, o.color), cx, cy, scale);
     },
   };
+
+  // the reworked kits (js/data/moves, loaded before this) bring their own icons:
+  // their glyphs join the shared table, and the wheel uses their icon list
+  for (const src of [ERX.Kits, ERX.Awakened]) for (const id in src || {}) {
+    const kit = src[id];
+    if (!kit || typeof kit !== 'object') continue;
+    for (const n in kit.glyphs || {}) if (!GLYPH[n]) GLYPH[n] = Array.isArray(kit.glyphs[n]) ? kit.glyphs[n] : S(kit.glyphs[n]);
+    if (src === ERX.Kits && Array.isArray(kit.icons)) ICONS[id] = kit.icons.slice();
+  }
 
   ERX.Symbols = Symbols;
 })(window.ERX = window.ERX || {});

@@ -71,7 +71,7 @@ async function buttonCenter(b, i) {
     check('game boots and reaches ready state', await ready(b));
     check('main menu is the first screen', (await top(b)) === 'mainMenu');
     check('logo image loaded', await b.eval("!!ERX.Assets.image('logo') && ERX.Assets.image('logo').width === 236"));
-    check('canvas uses integer pixel scale', await b.eval('Number.isInteger(ERX.Display.scale) && ERX.Display.scale >= 1'));
+    check('canvas uses integer pixel scale at 1080p', await b.eval('Number.isInteger(ERX.Display.scale) && ERX.Display.scale >= 1'));
     await sleep(1600);
     check('PRESS ANY KEY prompt shown', (await b.eval('ERX.Scenes.top().state')) === 'press');
     await toMenu(b);
@@ -435,7 +435,9 @@ async function buttonCenter(b, i) {
       await sleep(400);
       const d = await b.eval('({ w: ERX.Display.width, h: ERX.Display.height, s: ERX.Display.scale, cw: ERX.Display.canvas.getBoundingClientRect().width, ch: ERX.Display.canvas.getBoundingClientRect().height })');
       const covers = d.cw >= w - 0.5 && d.ch >= h - 0.5 && d.cw < w + d.s && d.ch < h + d.s;
-      check(`${w}x${h} -> ${d.w}x${d.h} @${d.s}x, fills window, crisp`, Number.isInteger(d.s) && d.h >= 250 && covers, d);
+      // the same amount of world on every screen; whole-number (crisp) scales whenever they give 250-270
+      const crispOk = Number.isInteger(d.s) ? d.h >= 250 && d.h <= 270 : d.h === 260 && Math.floor(h / 250) * 270 < h;
+      check(`${w}x${h} -> ${d.w}x${d.h} @${+d.s.toFixed(2)}x, fills window, steady zoom`, crispOk && covers, d);
       if (w === 1280 || w === 3440 || w === 800) {
         await sleep(300);
         await shot(b, '09-res-' + w + 'x' + h);

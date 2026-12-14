@@ -112,7 +112,8 @@
   function palette(el, kit, up) {
     let base = kit.color || el.color;                 // awakened kits bring their own colour
     if (kit === KITS_CHAOS()) base = toHex(rainbowColor(Math.random() * 3));
-    return { c: base, d: C.shade(base, -0.45), l: C.mix(base, '#ffffff', 0.5), core: up ? '#ffffff' : C.mix(base, '#ffffff', 0.25), up: !!up, fx: kit.fx };
+    // R: the kit's colour ramp, dark -> bright (js/render/vfx.js), for kits drawn with the VFX toolkit
+    return { c: base, d: C.shade(base, -0.45), l: C.mix(base, '#ffffff', 0.5), core: up ? '#ffffff' : C.mix(base, '#ffffff', 0.25), up: !!up, fx: kit.fx, R: kit.ramp && ERX.VFX ? ERX.VFX.ramp(kit.ramp) : null };
   }
   function KITS_CHAOS() { return ERX.Kits.chaos; }
 
@@ -170,9 +171,13 @@
 
   /** Damage one target with a move (applies status, builds Ultimate charge). splash: this hit is itself a splash (it won't splash again). */
   function damage(game, tg, dmg, dir, e, kb, splash) {
+    const p = game.player;
+    // your element's mechanic (kit.passive: Fire's Heat, Water's Flow...) can strengthen the hit, and hears about it
+    const kit = e.el && p.ab ? p.ab.kit() : null, pas = kit && kit.passive ? kit.passive : null, mech = pas ? p.ab.mechFor(kit) : null;
+    if (pas && pas.power) dmg *= pas.power(mech, e, tg) || 1;
     dmg = Math.max(1, Math.round(dmg));
     if (e.el && ERX.ElementSfx && !splash) ERX.ElementSfx.hit(e.el, dmg, !!e.isAwk, !!e.isUlt);
-    const p = game.player;
+    if (pas && pas.onHit) pas.onHit(mech, api(game), tg, dmg, e, !!splash);
     if (tg.tutorial) { tg.tutorial.hit(dmg, dir, false); return; }
     const crit = e.up && Math.random() < 0.15;
     tg.hurt(crit ? Math.round(dmg * 1.5) : dmg, dir, crit, kb === undefined ? (e.kb !== undefined ? e.kb : 1) : kb);
@@ -215,6 +220,9 @@
     if (now - (tg._hfx || -9) < 0.06) return;
     tg._hfx = now;
     const c = centerOf(tg), r = Math.min(18, (e.isAwk ? 7 : 5) + dmg / 6) * (splash ? 0.7 : 1);
+    // kits drawn with the VFX toolkit bring their own impact (kit.hitFx(A, x, y, dmg, e, splash))
+    const kit = e.crisp && game.player && game.player.ab ? game.player.ab.kit() : null;
+    if (kit && kit.hitFx) { kit.hitFx(api(game), c.x + (Math.random() - 0.5) * 6, c.y + (Math.random() - 0.5) * 6, dmg, e, !!splash); return; }
     if ((e.isAwk || e.up) && !e.isUlt) puff(game, c.x, c.y, e.pal.fx, e.pal, splash ? 3 : e.isAwk ? 6 : 4, 1.3);
     add(game, HITFX, { x: c.x + (Math.random() - 0.5) * 6, y: c.y + (Math.random() - 0.5) * 6, pal: e.pal, r, a0: Math.random() * 6, isAwk: e.isAwk && !e.isUlt, juice: true });
   }
@@ -380,7 +388,7 @@
     update(dt) {
       this.t += dt;
       if (this.k.update) this.k.update(this, dt, this.game, this.A);
-      if ((this.isAwk || this.up) && !this.isUlt && !this.juice && this.pal && dt > 0) {
+      if ((this.isAwk || this.up) && !this.isUlt && !this.juice && !this.crisp && this.pal && dt > 0) {   // (VFX-toolkit moves make their own)
         if (this._lx !== undefined && Math.hypot(this.x - this._lx, this.y - this._ly) > 150 * dt && Math.random() < dt * 45) puff(this.game, this.x, this.y, this.pal.fx, this.pal, 1, 0.5);
         this._lx = this.x; this._ly = this.y;
       }
@@ -429,23 +437,26 @@
       tickR(e, x, y, r, every, o) { return hitWhere(game, e, inCircle(x, y, r), Object.assign({ once: false, every: every || 0.4 }, o)); },
       damage(e, t, mult, kb) { damage(game, t, e.dmg * (mult || 1), centerOf(t).x >= e.x ? 1 : -1, e, kb); },
       // spawning (sub-effects inherit the move's colours / damage / status)
-      spawn(e, def, o) { return add(game, def, Object.assign({ pal: e.pal, dmg: e.dmg, status: e.status, potency: e.potency, up: e.up, isUlt: e.isUlt, isAwk: e.isAwk, el: e.el, dir: e.dir, x: e.x, y: e.y }, o)); },
+      spawn(e, def, o) { return add(game, def, Object.assign({ pal: e.pal, dmg: e.dmg, status: e.status, potency: e.potency, up: e.up, isUlt: e.isUlt, isAwk: e.isAwk, el: e.el, crisp: e.crisp, dir: e.dir, x: e.x, y: e.y }, o)); },
       proj(e, o) { return proj(game, e, o.x === undefined ? e.x : o.x, o.y === undefined ? e.y : o.y, o.vx || 0, o.vy || 0, o); },
       blast(e, x, y, r, o) { return blast(game, e, x, y, r, o); },
       puff(e, x, y, n, spread) { puff(game, x, y, e.pal.fx, e.pal, n || 4, spread); },
       shake(a, d) { ERX.FX.shake(a, d); },
       flash(t) { game.flashT = Math.max(game.flashT || 0, t); },
+      // the VFX toolkit (js/render/vfx.js) with this game filled in, and your element's mechanic state (kit.passive)
+      get fx() { return ERX.VFX.bind(game); },
+      get mech() { const ab = game.player && game.player.ab, k = ab && ab.kit(); return k ? ab.mechFor(k) : {}; },
     };
     game._abApi = A;
     return A;
   }
   function blast(game, from, x, y, r, opts) {
     if (from.el && ERX.ElementSfx) ERX.ElementSfx.boom(from.el, r, !!from.isAwk, !!from.isUlt);
-    return add(game, 'blastfx', Object.assign({ x, y, r, life: 0.35, pal: from.pal, dmg: from.dmg, status: from.status, potency: from.potency, up: from.up, isUlt: from.isUlt, isAwk: from.isAwk, el: from.el, fx: from.pal.fx }, opts || {}));
+    return add(game, 'blastfx', Object.assign({ x, y, r, life: 0.35, pal: from.pal, dmg: from.dmg, status: from.status, potency: from.potency, up: from.up, isUlt: from.isUlt, isAwk: from.isAwk, el: from.el, crisp: from.crisp, fx: from.pal.fx }, opts || {}));
   }
   /** A projectile (volley pieces, rain, turret shots...). */
   function proj(game, from, x, y, vx, vy, o) {
-    return add(game, 'proj', Object.assign({ x, y, vx, vy, life: 1.2, pal: from.pal, dmg: from.dmg, status: from.status, potency: from.potency, up: from.up, isUlt: from.isUlt, isAwk: from.isAwk, el: from.el, shape: 'orb', scale: from.up ? 1.5 : 1 }, o || {}));
+    return add(game, 'proj', Object.assign({ x, y, vx, vy, life: 1.2, pal: from.pal, dmg: from.dmg, status: from.status, potency: from.potency, up: from.up, isUlt: from.isUlt, isAwk: from.isAwk, el: from.el, crisp: from.crisp, shape: 'orb', scale: from.up ? 1.5 : 1 }, o || {}));
   }
 
   const KINDS = {
@@ -471,9 +482,10 @@
     },
     // ------------------------------------------------ explosion
     blastfx: {
-      spawn(e, g) { sfx('boom', { minGap: 0.05 }); ERX.FX.shake(e.r > 60 ? 3 : 1.5, 0.2); puff(g, e.x, e.y, e.fx, e.pal, Math.min(30, 8 + e.r / 3), e.r / 12); },
+      spawn(e, g) { sfx('boom', { minGap: 0.05 }); ERX.FX.shake(e.r > 60 ? 3 : 1.5, 0.2); if (!e.quiet) puff(g, e.x, e.y, e.fx, e.pal, Math.min(30, 8 + e.r / 3), e.r / 12); },
       update(e, dt, g) { const r = e.r * Math.min(1, e.t / 0.15); hitWhere(g, e, inCircle(e.x, e.y, r), { kb: 1.4 }); },
       render(e, ctx, ox, oy) {
+        if (e.quiet) return;   // something else draws it (a kit's own finisher)
         const k = e.t / e.life, r = e.r * Math.min(1, e.t / 0.15);
         ctx.globalAlpha = 1 - k;
         disc(ctx, e.x + ox, e.y + oy, Math.max(1, Math.round(r * 0.5 * (1 - k))), e.pal.core);
@@ -1153,8 +1165,18 @@
     el() { return this.game().element(); }
     /** Your moveset right now: the awakened one while you're awakened. */
     kit() { const el = this.el(); if (!el) return null; return (this.awakened() && ERX.Awakening.kit(el.id)) || Abilities.kit(el.id); }
+    /**
+     * Your element's mechanic state (kit.passive): Heat, Flow, static... A fresh one whenever your moveset
+     * changes (a new element, awakening and back).
+     */
+    mechFor(kit) {
+      if (this._mechKit !== kit) { this._mechKit = kit; this.mech = {}; if (kit && kit.passive && kit.passive.init) kit.passive.init(this.mech, this); }
+      return this.mech;
+    }
 
     update(dt) {
+      const kitNow = this.player.game ? this.kit() : null;
+      if (kitNow && kitNow.passive && kitNow.passive.update) kitNow.passive.update(this.mechFor(kitNow), api(this.game()), dt, this);
       const fast = this.buffs.mana ? 2 : 1;
       for (const k of SLOTS) this.cd[k] = Math.max(0, this.cd[k] - dt * fast);
       for (const b of Object.keys(this.buffs)) { this.buffs[b].t -= dt; if (this.buffs[b].t <= 0) delete this.buffs[b]; }
@@ -1194,7 +1216,8 @@
       const lvl = 1 + 0.06 * (p.level - 1);
       const rage = this.buffs.rage ? (this.buffs.rage.up ? 1.7 : 1.5) : 1;
       const potency = Abilities.rank(g, 'potency');
-      const base = { pal, up, status: kit.status, potency, dmg: st.dmg * lvl * (up ? 1.6 : 1) * rage, isAwk: this.awakened(), el: el.id };
+      // crisp: kits drawn with the VFX toolkit bring their own light, so they skip the bold / bloom layers below
+      const base = { pal, up, status: kit.status, potency, dmg: st.dmg * lvl * (up ? 1.6 : 1) * rage, isAwk: this.awakened(), el: el.id, crisp: !!kit.crisp };
       this.cd[slot] = this.cdMax[slot] = st.cd * (up && slot !== 'ult' ? 0.85 : 1);   // upgraded: faster
       if (slot !== 'ult' && !(ERX.Admin && ERX.Admin.on() && ERX.Admin.data.infiniteMp)) p.mp -= st.mp;
       if (slot === 'ult') {
@@ -1209,7 +1232,13 @@
       if (slot === 'm1' && this.awakened()) {
         const now = g.t || 0;
         this._m1n = now - (this._m1t || -9) > 1.2 ? 1 : (this._m1n || 0) + 1; this._m1t = now;
-        if (this._m1n % 3 === 0) { const fx = p.cx + p.facing * 22, fy = p.y + 10; blast(g, base, fx, fy, 38 * (up ? 1.4 : 1), { dmg: base.dmg * 1.6 }); add(g, FINISHFX, Object.assign({}, base, { x: fx, y: fy, dir: p.facing })); ERX.FX.shake(2.5, 0.12); }
+        if (this._m1n % 3 === 0) {
+          const fx = p.cx + p.facing * 22, fy = p.y + 10, own = kit.finish;   // kits drawn with the VFX toolkit draw their own burst
+          blast(g, base, fx, fy, 38 * (up ? 1.4 : 1), { dmg: base.dmg * 1.6, quiet: !!own });
+          if (own) own(api(g), Object.assign({}, base, { x: fx, y: fy, dir: p.facing }), fx, fy);
+          else add(g, FINISHFX, Object.assign({}, base, { x: fx, y: fy, dir: p.facing }));
+          ERX.FX.shake(2.5, 0.12);
+        }
       }
       if (slot !== 'm1') g.floatText(p.cx, p.y - 12, mv.name.toUpperCase(), pal.l);
       return true;
@@ -1298,10 +1327,10 @@
    * screen with a soft bloom in your awakened colour (shrunk twice to blur it, tinted, stretched back) and a
    * one-pixel thickening, so every stroke reads bolder than the same move un-awakened.
    */
-  function makeGlow(test, bloom, thick) { return {
+  function makeGlow(test, bloom, thick, crisp) { return {
     cv: null,
-    /** Should this effect go on this glow layer? */
-    wants(fx) { return test(fx) && !fx.noGlow && !(fx.k && fx.k.noGlow) && fx.layer !== 'screen'; },
+    /** Should this effect go on this glow layer? (crisp layers take the moves drawn with the VFX toolkit, the others never do) */
+    wants(fx) { return test(fx) && !fx.noGlow && !fx.crisp === !crisp && !(fx.k && fx.k.noGlow) && fx.layer !== 'screen'; },
     /** A cleared layer the size of the view. */
     begin(w, h) {
       if (!this.cv) { this.cv = ERX.makeCanvas(w, h); this.mid = ERX.makeCanvas(1, 1); this.sm = ERX.makeCanvas(1, 1); }
@@ -1318,20 +1347,22 @@
       s.globalCompositeOperation = 'source-in'; s.fillStyle = col; s.fillRect(0, 0, sm.width, sm.height); s.globalCompositeOperation = 'source-over';
       ctx.save();
       ctx.imageSmoothingEnabled = true; ctx.globalAlpha = bloom; ctx.drawImage(sm, 0, 0, w, h); if (bloom > 0.7) ctx.drawImage(sm, -1, -1, w + 2, h + 2);
-      ctx.imageSmoothingEnabled = false; ctx.globalAlpha = thick;
-      ctx.drawImage(cv, 1, 0); ctx.drawImage(cv, -1, 0); ctx.drawImage(cv, 0, 1); ctx.drawImage(cv, 0, -1);
+      ctx.imageSmoothingEnabled = false;
+      if (thick > 0) { ctx.globalAlpha = thick; ctx.drawImage(cv, 1, 0); ctx.drawImage(cv, -1, 0); ctx.drawImage(cv, 0, 1); ctx.drawImage(cv, 0, -1); }
       ctx.globalAlpha = 1; ctx.drawImage(cv, 0, 0);
       ctx.restore();
     },
   }; }
   const Glow = makeGlow((fx) => !!fx.isAwk && !fx.isUlt, 0.85, 0.4);
+  /** Awakened moves drawn with the VFX toolkit (crisp kits): the bloom alone, so the art stays sharp. */
+  const Aura = makeGlow((fx) => !!fx.isAwk && !fx.isUlt, 0.6, 0, true);
   /** Upgraded (un-awakened) moves: the same treatment, lighter, so every stroke looks richer than the basic move. */
   const Bright = makeGlow((fx) => !!fx.up && !!fx.el && !fx.isAwk && !fx.isUlt, 0.35, 0.4);
 
   /** Un-awakened element moves get a lighter version: their own layer, thickened by one pixel (no bloom). */
   const Bold = {
     cv: null,
-    wants(fx) { return !!fx.el && !fx.isAwk && !fx.isUlt && !fx.up && !fx.noGlow && !(fx.k && fx.k.noGlow) && fx.layer !== 'screen'; },
+    wants(fx) { return !!fx.el && !fx.isAwk && !fx.isUlt && !fx.up && !fx.noGlow && !fx.crisp && !(fx.k && fx.k.noGlow) && fx.layer !== 'screen'; },
     begin(w, h) {
       if (!this.cv) this.cv = ERX.makeCanvas(w, h);
       if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; }
@@ -1384,6 +1415,7 @@
   Abilities.toHex = toHex;
   Abilities.rainbowColor = rainbowColor;
   Abilities.Glow = Glow;
+  Abilities.Aura = Aura;
   Abilities.Bright = Bright;
   Abilities.Bold = Bold;
   ERX.Abilities = Abilities;

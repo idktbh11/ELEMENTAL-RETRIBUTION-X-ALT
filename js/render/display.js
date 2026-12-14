@@ -41,11 +41,17 @@
       const devW = Math.max(1, Math.round(window.innerWidth * dpr));
       const devH = Math.max(1, Math.round(window.innerHeight * dpr));
 
-      let scale = Math.max(1, Math.floor(devH / ERX.Config.MIN_HEIGHT));
-      while (scale > 1 && devW / scale < ERX.Config.MIN_WIDTH) scale--;
+      // Every screen should show about the same amount of world (fullscreen = the same view, bigger).
+      // A whole-number scale is perfectly crisp, so use it when it lands between MIN_HEIGHT and
+      // MAX_HEIGHT game pixels tall (1080p -> 4x = 270, 4K -> 8x); otherwise (1200p would show 300,
+      // 1440p 288, 900p 300: everything small and far away) scale to VIEW_HEIGHT instead.
+      const C = ERX.Config;
+      let scale = Math.max(1, Math.floor(devH / C.MIN_HEIGHT));
+      if (devH / scale > C.MAX_HEIGHT) scale = Math.max(1, devH / C.VIEW_HEIGHT);
+      if (devW / scale < C.MIN_WIDTH) scale = Math.max(1, Number.isInteger(scale) ? Math.floor(devW / C.MIN_WIDTH) : devW / C.MIN_WIDTH);
 
-      const w = Math.ceil(devW / scale);
-      const h = Math.ceil(devH / scale);
+      const w = Math.ceil(devW / scale - 1e-6);   // (- a hair: 600 / (600 / 260) can come out 260.0000001)
+      const h = Math.ceil(devH / scale - 1e-6);
       const changed = w !== this.width || h !== this.height || scale !== this.scale || !this.canvas.width;
 
       this.scale = scale;

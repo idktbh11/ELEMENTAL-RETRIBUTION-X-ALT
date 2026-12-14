@@ -423,7 +423,7 @@
       this.dashHit = null;
       const def = { spawn: d.spawn, update: d.update, draw: d.draw, onEnd: d.onEnd, life: d.life || 0.6, layer: d.layer };
       const lvl = 1 + 0.06 * (this.level - 1);
-      ERX.Abilities.api(g).spawn({ pal: ERX.Abilities.palette(el, kit, true), dmg: (d.dmg || 10) * lvl, status: kit.status, potency: ERX.Abilities.rank(g, 'potency'), up: true, isUlt: false, isAwk: false, el: el.id, dir: this.facing, x: this.cx, y: this.y + 10 }, def, {});
+      ERX.Abilities.api(g).spawn({ pal: ERX.Abilities.palette(el, kit, true), dmg: (d.dmg || 10) * lvl, status: kit.status, potency: ERX.Abilities.rank(g, 'potency'), up: true, isUlt: false, isAwk: false, el: el.id, crisp: !!kit.crisp, dir: this.facing, x: this.cx, y: this.y + 10 }, def, {});
     }
 
     /** Spawn your awakened dash (a custom effect that can hurt things). */
@@ -432,7 +432,7 @@
       const up = ERX.Abilities.rank(g, 'dash') >= 2;
       const def = { spawn: d.spawn, update: d.update, draw: d.draw, onEnd: d.onEnd, life: d.life || 0.6, layer: d.layer };
       const lvl = 1 + 0.06 * (this.level - 1);
-      ERX.Abilities.api(g).spawn({ pal: ERX.Abilities.palette(el, ak, up), dmg: (d.dmg || 12) * lvl * (up ? 1.5 : 1), status: ak.status, potency: ERX.Abilities.rank(g, 'potency'), up, isUlt: false, isAwk: true, el: el.id, dir: this.facing, x: this.cx, y: this.y + 10 }, def, {});
+      ERX.Abilities.api(g).spawn({ pal: ERX.Abilities.palette(el, ak, up), dmg: (d.dmg || 12) * lvl * (up ? 1.5 : 1), status: ak.status, potency: ERX.Abilities.rank(g, 'potency'), up, isUlt: false, isAwk: true, el: el.id, crisp: !!ak.crisp, dir: this.facing, x: this.cx, y: this.y + 10 }, def, {});
     }
 
     pose() {
@@ -492,11 +492,20 @@
       if (ak && ak.look && ak.look.back) ak.look.back(ctx, F);
       if (ak && this.awkState && ak[this.awkState].back) ak[this.awkState].back(ctx, F);
       const bx = Math.round(this.cx) + ox, by = Math.round(this.feet - lift) + oy, bf = joints ? face : this.facing;
+      // your element's mechanic, worn on you (kit.passive: Fire's Heat smouldering off you, Water's Flow...)
+      const pk = this.ab && this.kit ? this.kit() : null, pas = pk && pk.passive && (pk.passive.draw || pk.passive.back) ? pk.passive : null;
+      let PF = null;
+      if (pas) {
+        if (!this._pasPal || this._pasPal.kit !== pk) this._pasPal = { kit: pk, P: ERX.Abilities.palette(this.game.element(), pk, false) };
+        PF = { A: ERX.Abilities.api(this.game), x: bx, y: by, d: bf, t: this.animT, p: this, m: this.ab.mechFor(pk), P: this._pasPal.P, ox, oy };
+        if (pas.back) pas.back(ctx, PF);
+      }
       if (ak && ak.look && ak.look.body && pose !== 'lie') ak.look.body(ctx, cv, bx, by, bf, F);
       else PSide.draw(ctx, cv, bx, by, bf, pose === 'lie' && !joints);
       // ...and in front (glowing eyes, flames, ice on your cheek...)
       if (ak && this.awkState && ak[this.awkState].fx) ak[this.awkState].fx(ctx, F);
       if (ak && ak.look && ak.look.fx) ak.look.fx(ctx, F);
+      if (pas && pas.draw) pas.draw(ctx, PF);
       // your element's block (a fire ward, a tree, an ice wall...) or the plain shimmer
       if ((this.blocking || this.blockFlash > 0) && ERX.Abilities.renderBlock(ctx, this, cam, this.blockFlash)) {
         // drawn

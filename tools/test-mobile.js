@@ -41,7 +41,7 @@ function check(name, ok, detail) {
     await b.phone(844, 390, 3);
     await b.goto(URL);
     check('the game boots on a phone', await waitFor('!!(window.ERX && ERX.Game && ERX.Game.ready)', 15000));
-    check('it renders crisp at a whole-number scale', await ev('Number.isInteger(ERX.Display.scale) && ERX.Display.width >= 320 && ERX.Display.height >= 250'), await ev('[ERX.Display.width, ERX.Display.height, ERX.Display.scale]'));
+    check('it shows the usual amount of world (250-270 game pixels tall)', await ev('ERX.Display.width >= 320 && ERX.Display.height >= 250 && ERX.Display.height <= 270'), await ev('[ERX.Display.width, ERX.Display.height, ERX.Display.scale]'));
     await waitFor("ERX.Scenes.top().id === 'mainMenu' && ERX.Scenes.top().state !== 'intro'", 6000);
 
     console.log('[menus by tapping]');

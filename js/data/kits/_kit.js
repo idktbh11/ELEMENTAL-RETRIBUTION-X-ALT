@@ -29,6 +29,13 @@
     sc(e) { return (e.up ? 1.4 : 1) * (e.isAwk && !e.isUlt ? 1.25 : 1); },
     /** 0 -> 1 over the effect's life. */
     k(e) { return Math.min(1, e.t / e.life); },
+    /** Which swing of a 3-hit combo this is (0, 1, 2): it carries on if you swing again within `win` s. key: where it's kept. */
+    combo(A, key, win) {
+      const ab = A.p.ab, now = A.g.t || 0, tk = key + 'T';
+      const n = now - (ab[tk] || -9) < (win || 0.8) ? ((ab[key] || 0) + 1) % 3 : 0;
+      ab[key] = n; ab[tk] = now;
+      return n;
+    },
     /** Put the effect in front of the player (dx forward, dy from the chest). */
     at(e, A, dx, dy) { const p = A.p; e.dir = p.facing; e.x = p.cx + e.dir * (dx || 0); e.y = p.y + 10 + (dy || 0); },
     /** Hit everything within `reach` in front of the player. */

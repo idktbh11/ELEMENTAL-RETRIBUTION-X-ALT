@@ -15,10 +15,13 @@
     VERSION: 'v1.1',
     BUILD_NAME: 'MAIN MENU MILESTONE',
 
-    // Pixel scaling: the game renders to a small internal canvas at least
-    // MIN_HEIGHT pixels tall, scaled up by the largest whole-number factor
-    // that fits (1080p -> 4x = 480x270, 1440p -> 5x, 4K -> 8x, ...).
+    // Pixel scaling: the game renders to a small internal canvas MIN_HEIGHT to
+    // MAX_HEIGHT pixels tall, scaled up by a whole-number factor when one fits
+    // (1080p -> 4x = 480x270, 4K -> 8x). Screens where none does (1200p, 1440p,
+    // 900p...) scale to VIEW_HEIGHT instead, so no screen sees more of the world.
     MIN_HEIGHT: 250,
+    MAX_HEIGHT: 270,
+    VIEW_HEIGHT: 260,
     MIN_WIDTH: 320,
 
     // Frame timing

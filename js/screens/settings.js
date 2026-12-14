@@ -204,7 +204,7 @@
       }
       if (tab === 1) {
         const D = ERX.Display;
-        F.draw(ctx, 'INTERNAL RESOLUTION: {cyan}' + D.width + 'x' + D.height + '{/}  PIXEL SCALE: {cyan}' + D.scale + 'x{/}', p.x + p.w / 2, infoY, { color: T.textMute, align: 'center' });
+        F.draw(ctx, 'INTERNAL RESOLUTION: {cyan}' + D.width + 'x' + D.height + '{/}  PIXEL SCALE: {cyan}' + (Number.isInteger(D.scale) ? D.scale : D.scale.toFixed(2)) + 'x{/}', p.x + p.w / 2, infoY, { color: T.textMute, align: 'center' });
         if (S.get('video.lowDetail')) F.draw(ctx, '{green}LOW DETAIL ON:{/} the world is running on a budget.', p.x + p.w / 2, infoY + 12, { color: T.textDim, align: 'center' });
       }
 

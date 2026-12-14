@@ -566,7 +566,7 @@ function check(name, ok, detail) {
       ERX.Admin.set('element', 'fire'); p.ab = new ERX.AbilityState(p); ERX.Awakening.begin(g); g.effects.length = 0;
       for (let i = 0; i < 3; i++) { p.ab.cd.m1 = 0; p.ab.cast('m1'); g.update(1 / 60, ERX.Input, true); }
       out.finisher = g.effects.some((e) => e.kind === 'blastfx');
-      out.glow = ERX.Abilities.Glow.wants(g.effects[0]) && !ERX.Abilities.Glow.wants({ isAwk: true, isUlt: true }) && ERX.Abilities.Bold.wants({ el: 'fire' }) && !ERX.Abilities.Bold.wants({ el: 'fire', isAwk: true });
+      out.glow = (ERX.Abilities.Glow.wants(g.effects[0]) || ERX.Abilities.Aura.wants(g.effects[0])) && !ERX.Abilities.Aura.wants({ isAwk: true, isUlt: true, crisp: true }) &&!ERX.Abilities.Glow.wants({ isAwk: true, isUlt: true }) && ERX.Abilities.Bold.wants({ el: 'fire' }) && !ERX.Abilities.Bold.wants({ el: 'fire', isAwk: true });
       g.enemies.splice(g.enemies.indexOf(a), 1); g.enemies.splice(g.enemies.indexOf(b2), 1); g.effects.length = 0; g.hitStop = 0; g.impactT = 0;
       ERX.Admin.set('element', null); p.ab = new ERX.AbilityState(p);
       return out;

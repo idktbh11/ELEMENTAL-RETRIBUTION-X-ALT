@@ -140,8 +140,12 @@
     F.draw(ctx, Math.ceil(p.mp) + '/' + p.maxMp, x + 84, y + 17, { color: '#a8d0ff', outline: T.ink });
     const pulse = 0.6 + 0.4 * Math.sin(g.t * 3);
     const el = g.element ? g.element() : ERX.Elements.get(g.character.element);
-    if (el) F.draw(ctx, 'ELEMENT: {el' + el.id + '}' + el.name.toUpperCase() + '{/}', x + 30, y + 26, { color: '#d4daf5', outline: T.ink });
-    else F.draw(ctx, 'ELEMENT: ???', x + 30, y + 26, { color: ERX.Color.mix('#8a7ab0', '#d8b0ff', pulse), outline: T.ink });
+    if (el) {
+      const ew = F.draw(ctx, 'ELEMENT: {el' + el.id + '}' + el.name.toUpperCase() + '{/}', x + 30, y + 26, { color: '#d4daf5', outline: T.ink });
+      // your element's mechanic gauge (kit.passive.hud: Fire's Heat, Water's Flow...)
+      const pk = p.ab && p.kit ? p.kit() : null;
+      if (pk && pk.passive && pk.passive.hud) pk.passive.hud(ctx, x + 30 + ew + 4, y + 27, p.ab.mechFor(pk), el, g.t, T);
+    } else F.draw(ctx, 'ELEMENT: ???', x + 30, y + 26, { color: ERX.Color.mix('#8a7ab0', '#d8b0ff', pulse), outline: T.ink });
 
     // ---- element abilities ----
     if (p.kit && p.kit() && !(ERX.Touch && ERX.Touch.visible())) renderAbilities(ctx, W, H, g);
