@@ -779,6 +779,7 @@
   };
   const INK = '#02040a', INK_R = [INK, INK, INK, INK];   // (outlines, so the deep things read on any background)
   /** A row of fangs, drawn in one go (a few colours, many rows): each [x, y root, len, w half-wide at the root, sg (1 points down), lean px per px]. */
+  const TOOTH = ['#2a2420', '#6a5e50', '#cbbfa6', '#eee6d2', '#fffaf0'];   // ivory (bone-white teeth read as icicles)
   function fangs(ctx, list) {
     const R = (v) => Math.round(v);
     ctx.fillStyle = INK;
@@ -788,10 +789,10 @@
     }
     const layer = (col, fn) => { ctx.fillStyle = col; for (const f of list) fn(...f); };
     const rows = (x, y, len, w, sg, ln, fn) => { const n = Math.max(2, R(len)); for (let i = 0; i < n; i++) fn(x + ln * i, R(y + sg * i), w * Math.pow(1 - i / n, 0.85), i / n); };
-    layer(BONE[3], (...f) => rows(...f, (cx, yy, hw) => { if (hw >= 0.5) ctx.fillRect(R(cx - hw), yy, Math.max(1, R(hw)), 1); }));   // the lit side
-    layer(BONE[2], (...f) => rows(...f, (cx, yy, hw) => { if (hw >= 0.5) ctx.fillRect(R(cx), yy, Math.max(1, R(hw)), 1); }));        // the shaded side
-    layer(BONE[4], (...f) => rows(...f, (cx, yy, hw, q) => { if (q > 0.12) ctx.fillRect(R(cx), yy, 1, 1); }));                       // the ridge
-    layer(BONE[1], (...f) => rows(...f, (cx, yy, hw, q) => { if (q <= 0.12) ctx.fillRect(R(cx - hw), yy, Math.max(1, R(hw * 2)), 1); }));   // the root, in the gum's shadow
+    layer(TOOTH[3], (...f) => rows(...f, (cx, yy, hw) => { if (hw >= 0.5) ctx.fillRect(R(cx - hw), yy, Math.max(1, R(hw)), 1); }));   // the lit side
+    layer(TOOTH[2], (...f) => rows(...f, (cx, yy, hw) => { if (hw >= 0.5) ctx.fillRect(R(cx), yy, Math.max(1, R(hw)), 1); }));        // the shaded side
+    layer(TOOTH[4], (...f) => rows(...f, (cx, yy, hw, q) => { if (q > 0.12) ctx.fillRect(R(cx), yy, 1, 1); }));                       // the ridge
+    layer(TOOTH[1], (...f) => rows(...f, (cx, yy, hw, q) => { if (q <= 0.12) ctx.fillRect(R(cx - hw), yy, Math.max(1, R(hw * 2)), 1); }));   // the root, in the gum's shadow
   }
   /** The awakened finisher's own mark: the jaws are the show, so just a pulse of pressure (e.size). */
   const AB_PULSE = {
@@ -807,45 +808,48 @@
     },
   };
   /** One of the jaws of the deep: its biting edge at y, span half-wide, k its scale (1 = the Leviathan's; the M1 uses a small one).
-   *  A mass of black water that thins away into the dark, a ridged gum and a wet lip, rows of fangs pointing at the bite (leaning in
+   *  A solid jaw that's deepest in the middle: a crimson gum at the bite, scaled blue-black hide, a bright rim along its outer
+   *  edge (so it reads against the dark), its shadow in the water beyond; rows of ivory fangs pointing at the bite (leaning in
    *  toward the middle), the corners curling toward the other jaw, and a line of glowing spots. */
   function jaw(ctx, x, y, span, upper, t, k) {
-    const sg = upper ? 1 : -1, A0 = ctx.globalAlpha, C = 26 * k, col = Math.max(1, Math.round(3 * k));
-    const thick = (u) => Math.pow(Math.max(0, 1 - u * u), 0.35), edge = (u) => y + sg * C * u * u;
-    const B = [0, 12, 30, 54, 80, 108], AL = [0.97, 0.92, 0.72, 0.45, 0.2], CO = [ABYSS[2], ABYSS[1], ABYSS[1], ABYSS[0], ABYSS[0]];
-    const off = (j, cx) => (j ? (Math.sin(t * 2.6 + cx * 0.045 + j) * 2 + V.hash(cx, j) * 3) * k : 0);   // (ragged, slowly heaving)
-    for (let bi = 0; bi < 5; bi++) {
-      ctx.globalAlpha = A0 * AL[bi]; ctx.fillStyle = CO[bi];
-      for (let cx = -span; cx < span; cx += col) {
-        const u = (cx + col / 2) / span, th = thick(u) * k;
-        if (th <= 0) continue;
-        const ey = edge(u), y0 = ey - sg * (B[bi] * th + off(bi, cx)), y1 = ey - sg * (B[bi + 1] * th + off(bi + 1, cx));
-        ctx.fillRect(Math.round(x + cx), Math.round(Math.min(y0, y1)), col, Math.max(1, Math.round(Math.abs(y1 - y0))));
-      }
-    }
-    ctx.globalAlpha = A0;
-    for (let cx = -span, i = 0; cx < span; cx += col, i++) {   // the gum: a ridge, grooves, the wet lip
-      const u = (cx + col / 2) / span, th = thick(u) * k, ey = edge(u);
-      if (th <= 0) continue;
-      V.px(ctx, x + cx, ey - sg * 11 * th, col, 1, ABYSS[3]);
-      if (i % 5 === 0) V.px(ctx, x + cx, Math.min(ey, ey - sg * 10 * th), 1, Math.max(1, 9 * th), ABYSS[1]);
-      V.px(ctx, x + cx, upper ? ey - 1 : ey, col, 1, ABYSS[4]);
+    const sg = upper ? 1 : -1, A0 = ctx.globalAlpha, C = 26 * k, col = Math.max(1, Math.round(3 * k)), R = Math.round;
+    const D = (u) => 62 * k * Math.pow(Math.max(0, 1 - u * u), 0.6), edge = (u) => y + sg * C * u * u;
+    const cols = [];
+    for (let cx = -span; cx < span; cx += col) { const u = (cx + col / 2) / span, d = D(u); if (d > 1) cols.push([x + cx, edge(u), d, cx]); }
+    const band = (fill, a0, a1, al) => {   // a band from depth a0 to a1 (functions of the column) in one colour
+      ctx.globalAlpha = A0 * al; ctx.fillStyle = fill;
+      for (const c of cols) { const y0 = c[1] - sg * a0(c), y1 = c[1] - sg * a1(c); ctx.fillRect(R(c[0]), R(Math.min(y0, y1)), col, Math.max(1, R(Math.abs(y1 - y0)))); }
+    };
+    const gum = 5 * k;
+    band(ABYSS[0], (c) => c[2], (c) => c[2] + (16 + Math.sin(t * 2.6 + c[3] * 0.045) * 3 + V.hash(c[3], 3) * 4) * k, 0.4);   // its shadow in the water
+    band(ABYSS[3], () => gum, (c) => c[2], 1);                       // the hide
+    band(ABYSS[2], (c) => c[2] * 0.62, (c) => c[2] - 2, 1);          //   darker toward its outer edge
+    band('#3a0a26', () => 0, () => gum, 1);                          // the gum
+    band(ABYSS[5], (c) => c[2] - 1, (c) => c[2], 1);                 // the rim, lit
+    band(ABYSS[4], () => gum, () => gum + 1, 1);                     // the lip over the gum
+    ctx.globalAlpha = A0; ctx.fillStyle = ABYSS[1];                  // scales, in staggered rows
+    const sx = Math.max(3, 7 * k), sy = Math.max(3, 6 * k);
+    for (const c of cols) {
+      const ci = Math.floor((c[3] + span) / sx), cx0 = -span + ci * sx;
+      if (c[3] - cx0 >= col) continue;   // (one column per scale)
+      for (let dd = gum + sy, r = 0; dd < c[2] - 3; dd += sy, r++) ctx.fillRect(R(c[0] + (r % 2 ? sx / 2 : 0)), R(c[1] - sg * dd), Math.max(1, R(sx * 0.45)), 1);
     }
     const gapT = Math.max(3, 13 * k), n = Math.floor((2 * span) / gapT), list = [];
     for (let i = 0; i <= n; i++) {
       const cx = -span + (upper ? gapT * 0.25 : gapT * 0.75) + i * gapT, u = cx / span;   // (the two rows interlock)
-      if (Math.abs(u) > 0.96) continue;
-      const th = thick(u), kind = i % 5, big = kind === 2, med = kind === 0 || kind === 4;
+      if (Math.abs(u) > 0.95) continue;
+      const th = Math.pow(Math.max(0, 1 - u * u), 0.35), kind = i % 5, big = kind === 2, med = kind === 0 || kind === 4;
       const len = (big ? 30 : med ? 21 : 14) * k * (0.45 + 0.55 * th) * (0.9 + 0.2 * V.hash(i, upper ? 7 : 9));
       list.push([x + cx, edge(u) - sg, Math.max(3, len), Math.max(1, (big ? 5.5 : med ? 4.2 : 3) * k * (0.6 + 0.4 * th)), sg, -Math.sign(u) * 0.3 * Math.abs(u)]);
     }
     fangs(ctx, list);
     const m = Math.max(2, Math.round(span / Math.max(8, 30 * k)));
     for (let i = 0; i < m; i++) {   // the glowing spots along it
-      const u = -0.85 + (1.7 * (i + 0.5)) / m, th = thick(u) * k, gx = x + u * span, gyy = edge(u) - sg * 21 * th, pulse = 0.6 + 0.4 * Math.sin(t * 4 + i * 1.3);
-      ctx.globalAlpha = A0 * pulse; V.px(ctx, gx - (k > 0.6 ? 1 : 0), gyy, k > 0.6 ? 2 : 1, 1, BIO[4]); ctx.globalAlpha = A0;
+      const u = -0.85 + (1.7 * (i + 0.5)) / m, gx = x + u * span, gyy = edge(u) - sg * D(u) * 0.55, pulse = 0.6 + 0.4 * Math.sin(t * 4 + i * 1.3);
+      ctx.globalAlpha = A0 * pulse; V.px(ctx, gx - (k > 0.6 ? 1 : 0), gyy, k > 0.6 ? 2 : 1, k > 0.6 ? 2 : 1, BIO[4]); ctx.globalAlpha = A0;
       V.light(gx, gyy, Math.max(4, 9 * k), BIO_GLOW, 0.45 * pulse * A0);
     }
+    ctx.globalAlpha = A0;
   }
   /** A shark of black water: its nose at (x, y), heading ang, L long; gape: how wide its mouth is open (radians). */
   function sharkOf(ctx, x, y, ang, L, gape, t) {
@@ -940,7 +944,7 @@
     spawn(e, g, A) {
       e.step = H.combo(A, '_abStep', 1.2);
       H.at(e, A, 6, -1);
-      if (e.step === 2) { const s = H.sc(e); e.life = 0.5; A.p.ab.cd.m1 = 0.45; e.jx = e.x + e.dir * 20 * s; e.gy = H.floor(A, e.jx); A.sfx('azureRoar', { minGap: 0.1 }); }
+      if (e.step === 2) { const s = H.sc(e); e.life = 0.5; e.noGlow = true; A.p.ab.cd.m1 = 0.45; e.jx = e.x + e.dir * 20 * s; e.gy = H.floor(A, e.jx); A.sfx('azureRoar', { minGap: 0.1 }); }
       else { A.sfx('swing'); A.fx.burst('bubble', e.x + e.dir * 10, e.y, 4, { speed: [30, 70], angle: e.dir > 0 ? 0 : Math.PI, spread: 1, R: ASPRAY, life: [0.4, 0.8] }); }
     },
     update(e, dt, g, A) {
