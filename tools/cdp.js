@@ -196,10 +196,15 @@ async function launch(opts = {}) {
     },
     sleep,
     async close() {
+      // Newer versions of Edge hand over to a second process and the one we started exits, so
+      // proc.kill() alone leaves a hidden browser running: ask the browser itself to quit.
+      try { await Promise.race([send('Browser.close'), sleep(2000)]); } catch (e) { /* already gone */ }
       try { ws.close(); } catch (e) { /* ignore */ }
       proc.kill();
-      await sleep(300);
-      try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) { /* locked files are fine */ }
+      for (let i = 0; i < 20; i++) { // its profile stays locked until it has really gone
+        await sleep(150);
+        try { fs.rmSync(profile, { recursive: true, force: true }); break; } catch (e) { /* still closing */ }
+      }
     },
   };
   return api;

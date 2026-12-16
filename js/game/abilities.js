@@ -1333,7 +1333,7 @@
     wants(fx) { return test(fx) && !fx.noGlow && !fx.crisp === !crisp && !(fx.k && fx.k.noGlow) && fx.layer !== 'screen'; },
     /** A cleared layer the size of the view. */
     begin(w, h) {
-      if (!this.cv) { this.cv = ERX.makeCanvas(w, h); this.mid = ERX.makeCanvas(1, 1); this.sm = ERX.makeCanvas(1, 1); }
+      if (!this.cv) { this.cv = ERX.makeCanvas(w, h); this.mid = ERX.makeCanvas(Math.ceil(w / 2), Math.ceil(h / 2)); this.sm = ERX.makeCanvas(Math.ceil(w / 4), Math.ceil(h / 4)); }
       if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; this.mid.width = Math.ceil(w / 2); this.mid.height = Math.ceil(h / 2); this.sm.width = Math.ceil(w / 4); this.sm.height = Math.ceil(h / 4); }
       const c = this.cv.getContext('2d');
       c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, w, h); c.imageSmoothingEnabled = false;

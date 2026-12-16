@@ -816,6 +816,277 @@
     }
   }
 
+  /**
+   * A blade of air / light shaped like a crescent moon: part of the circle (x, y, r) around the angle ang, w px thick in
+   * the middle, `span` radians each way. Brightest along its outer edge.
+   */
+  function crescent(ctx, x, y, r, ang, w, R, span) {
+    span = span || 1.2;
+    const n = R.length, steps = Math.ceil(span * 2 * r * 1.4) + 2;
+    for (let i = 0; i <= steps; i++) {
+      const v = i / steps, a = ang - span + v * 2 * span, ca = Math.cos(a), sa = Math.sin(a), th = Math.max(1, w * Math.pow(Math.sin(Math.PI * v), 0.7));
+      for (let d = 0; d < th; d++) {
+        ctx.fillStyle = R[clamp(n - 1 - Math.floor((d / th) * (n - 1)), 1, n - 1)];
+        ctx.fillRect(Math.round(x + ca * (r - d)), Math.round(y + sa * (r - d)), 1, 1);
+      }
+    }
+  }
+  /**
+   * A tornado standing on (x, gy): h tall, w0 half-wide at the foot and w1 at the top. Streaks of wind race round
+   * it, each ring at its own speed and its own width, so the edge is ragged and the whole thing churns.
+   * o: a (how solid, 0..1), sway (px), speed, bands (how busy the streaks are).
+   */
+  function funnel(ctx, x, gy, h, w0, w1, t, R, o) {
+    o = o || {};
+    const n = R.length, A0 = ctx.globalAlpha, sway = o.sway === undefined ? w1 * 0.35 : o.sway, sp = o.speed || 9, B = o.bands || 4, solid = o.a === undefined ? 0.4 : o.a;
+    const RH = Math.max(3, Math.min(5, Math.round(h / 22)));   // (how tall one ring of wind is)
+    for (let i = 0; i < h; i++) {
+      const q = i / h, ring = Math.floor((i + Math.sin(t * 2 + q * 5) * 2) / RH), r1 = hash(ring, 3), r2 = hash(ring, 7);
+      const jut = 1 + (r1 - 0.5) * 0.34 + Math.sin(t * 7 + ring * 1.9) * 0.07, hw = Math.max(1, (w0 + (w1 - w0) * Math.pow(q, 1.45)) * jut);
+      const cx = x + Math.sin(t * 2.6 + q * 4) * sway * q + (r2 - 0.5) * hw * 0.22, y = Math.round(gy - i), x0 = Math.round(cx - hw), x1 = Math.round(cx + hw);
+      const spin = t * sp * (0.8 + r2 * 0.5), lip = (i % RH) === 0;
+      let run = x0, last = -2;
+      const st = hw > 26 ? 2 : 1;
+      for (let X = x0; X <= x1 + st; X += st) {
+        let c = -1;
+        if (X <= x1) {
+          const u = clamp((X - cx) / hw, -1, 1), an = Math.asin(u);
+          const tex = Math.sin(an * 2 - spin + ring * 2.4) + Math.sin(an * (B * 0.5 + 1) - spin * 1.3 + r1 * 9 - i * 0.12) * 0.7;
+          const v = tex * 0.5 + (0.55 - Math.abs(u + 0.25) * 0.9) + (lip ? -0.45 : 0);
+          c = v > 1.02 ? n - 1 : v > 0.6 ? n - 2 : v > 0.12 ? n - 3 : v > -0.45 ? 2 : v > -1 ? 1 : -1;   // (-1: a gap you can see through)
+        }
+        if (c !== last) {
+          if (last >= 0 && X > run) { ctx.globalAlpha = A0 * (last >= n - 2 ? 1 : last === n - 3 ? Math.min(1, solid + 0.35) : solid); ctx.fillStyle = R[last]; ctx.fillRect(run, y, X - run, 1); }
+          run = X; last = c;
+        }
+      }
+    }
+    // wisps thrown off the rim
+    for (let i = 0; i < 5; i++) {
+      const a = t * sp * 0.5 + i * 1.26, s = Math.sin(a), tx = x + Math.sin(t * 2.6 + 4) * sway + Math.cos(a) * w1 * 1.1;
+      ctx.globalAlpha = A0 * (s > 0 ? 0.9 : 0.4); ctx.fillStyle = R[s > 0 ? n - 1 : n - 3]; ctx.fillRect(Math.round(tx - w1 * 0.16), Math.round(gy - h + s * w1 * 0.14), Math.max(2, Math.round(w1 * 0.34 * Math.abs(s))), 1);
+    }
+    ctx.globalAlpha = A0;
+  }
+  /** A gust: a line of wind len long that ends in a curl of radius r (up: which side it curls to), drawing itself in and then away (k 0 -> 1). */
+  function curl(ctx, x, y, len, r, dir, k, col, up) {
+    const turn = 5.2, total = len + r * 4, head = Math.min(1, k * 1.9) * total, tail = clamp(k * 1.9 - 0.8, 0, 1) * total, sg = up === -1 ? -1 : 1;
+    ctx.fillStyle = col;
+    for (let s = tail; s < head; s++) {
+      let px0, py0;
+      if (s < len) { px0 = x + dir * s; py0 = y + Math.sin(s * 0.07) * 1.5 * (1 - s / len); }
+      else { const q = (s - len) / (r * 4), a = Math.PI / 2 - q * turn, rr = r * (1 - q * 0.72); px0 = x + dir * (len + Math.cos(a) * rr); py0 = y - sg * (r - Math.sin(a) * rr); }
+      ctx.fillRect(Math.round(px0), Math.round(py0), 1, s > len * 0.3 && s < len + r * 2 ? 2 : 1);
+    }
+  }
+  /** A feather from its quill (x, y) along ang: len long, w px half-wide. */
+  function feather(ctx, x, y, len, w, ang, R) {
+    const n = R.length, ux = Math.cos(ang), uy = Math.sin(ang), nx = -uy, ny = ux;
+    for (let s = 0; s <= len; s += 0.6) {
+      const q = s / len, hw = w * (q < 0.15 ? 0.15 + q * 3 : q < 0.72 ? 0.6 + q * 0.55 : Math.pow(Math.max(0, 1 - (q - 0.72) / 0.28), 0.6)), cx = x + ux * s, cy = y + uy * s;
+      const nick = hash(Math.round(s / 2), Math.round(len)) > 0.88 ? 1 : 0;   // (a barb out of place here and there)
+      for (let d = -Math.ceil(hw); d <= Math.ceil(hw); d += 0.6) {
+        if (Math.abs(d) > hw - nick + 0.3) continue;
+        ctx.fillStyle = Math.abs(d) < 0.5 ? R[n - 1] : Math.abs(d) > hw - 0.9 && hw > 1.6 ? R[Math.max(0, n - 4)] : d < 0 ? R[n - 2] : R[Math.max(0, n - 3)];
+        ctx.fillRect(Math.round(cx + nx * d), Math.round(cy + ny * d), 1, 1);
+      }
+    }
+  }
+  /** A picture that's drawn once and kept (for big or detailed shapes): fn(c, w, h) paints it on a w x h canvas. */
+  const pics = new Map();
+  function pic(key, w, h, fn) {
+    let cv = pics.get(key);
+    if (cv) return cv;
+    cv = ERX.makeCanvas(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
+    fn(cv.getContext('2d'), cv.width, cv.height);
+    if (pics.size > 260) pics.clear();
+    pics.set(key, cv);
+    return cv;
+  }
+  /** Draw a picture with the point (ax, ay) of it (0..1, default its middle) at (x, y): turned by ang, mirrored if flip, scaled by sc. */
+  function put(ctx, cv, x, y, o) {
+    o = o || {};
+    const ax = (o.ax === undefined ? 0.5 : o.ax) * cv.width, ay = (o.ay === undefined ? 0.5 : o.ay) * cv.height;
+    if (!o.ang && !o.flip && !o.sc && !o.sx && !o.sy) { ctx.drawImage(cv, Math.round(x - ax), Math.round(y - ay)); return; }
+    const sm = ctx.imageSmoothingEnabled;
+    ctx.save(); ctx.imageSmoothingEnabled = false;
+    ctx.translate(Math.round(x), Math.round(y));
+    if (o.ang) ctx.rotate(o.ang);
+    ctx.scale((o.flip ? -1 : 1) * (o.sx || o.sc || 1), o.sy || o.sc || 1);
+    ctx.drawImage(cv, -Math.round(ax), -Math.round(ay));
+    ctx.restore(); ctx.imageSmoothingEnabled = sm;
+  }
+  /**
+   * A chunk of something hard (rock, ice, crystal), as a picture w x h: a polygon broken into flat facets, lit from the
+   * upper left, with a dark outline. Same key = same picture, so give every different one its own key.
+   * o: R (ramp, dark -> light), seed, P (the outline, [x, y, x, y...] in 0..1 of the picture; default a lumpy boulder),
+   *    n (how many facets), strata (px: bands running through it), moss [colours] (grows along the top), snow (moss, but deeper),
+   *    line (0..1: how far down the moss or snow goes), veins [colours] (glowing cracks through it), vn (how many)
+   */
+  function crag(key, w, h, o) {
+    return pic('crag' + key, w, h, (c, W, H) => {
+      const R = o.R, n = R.length, seed = o.seed || 1, N = o.n || Math.max(5, Math.round((W * H) / 75));
+      let P = o.P;
+      if (!P) { P = []; for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU + 0.2, r = 0.42 + hash(seed + 11, i) * 0.085; P.push(0.5 + Math.cos(a) * r, 0.5 + Math.sin(a) * r); } }
+      const X = P.map((v, i) => (i % 2 ? v * (H - 1) : v * (W - 1)));
+      const inside = (x, y) => { let k = false; for (let i = 0, j = X.length - 2; i < X.length; j = i, i += 2) if (X[i + 1] > y !== X[j + 1] > y && x < ((X[j] - X[i]) * (y - X[i + 1])) / (X[j + 1] - X[i + 1]) + X[i]) k = !k; return k; };
+      const M = new Uint8Array(W * H), at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? 0 : M[y * W + x]);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) M[y * W + x] = inside(x + 0.01, y + 0.01) ? 1 : 0;
+      const S = []; for (let i = 0; i < N; i++) S.push([hash(seed + 1, i) * W, hash(seed + 2, i) * H, hash(seed + 3, i) - 0.5]);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        if (!at(x, y)) continue;
+        if (!at(x - 1, y) || !at(x + 1, y) || !at(x, y - 1) || !at(x, y + 1)) { c.fillStyle = R[0]; c.fillRect(x, y, 1, 1); continue; }
+        let d0 = 1e9, d1 = 1e9, f = 0;
+        for (let i = 0; i < N; i++) { const q = (S[i][0] - x) * (S[i][0] - x) + (S[i][1] - y) * (S[i][1] - y) * 1.5; if (q < d0) { d1 = d0; d0 = q; f = i; } else if (q < d1) d1 = q; }
+        let l = 0.86 - (x / W) * 0.42 - (y / H) * 0.5 + S[f][2] * 0.5;
+        if (o.strata) l += Math.floor((y + Math.sin(x * 0.16 + seed) * 1.6 + x * 0.12) / o.strata) % 2 ? -0.14 : 0.05;
+        let i = clamp(1 + Math.floor(l * (n - 1)), 1, n - 1);
+        if (Math.sqrt(d1) - Math.sqrt(d0) < 0.85) i = Math.max(1, i - 1);                       // the seam between two facets
+        if (!at(x, y - 2) && at(x + 1, y - 1)) i = Math.min(n - 1, i + 1);                       // the lit rim
+        c.fillStyle = R[i]; c.fillRect(x, y, 1, 1);
+      }
+      if (o.veins) {   // (drawn only where there's rock already)
+        c.save(); c.globalCompositeOperation = 'source-atop';
+        const Q = o.veins, vn = o.vn || Math.max(1, Math.round((W * H) / 420));
+        for (let i = 0; i < vn; i++) {
+          const a = hash(seed + 21, i) * TAU, L = Math.max(W, H) * (0.4 + 0.5 * hash(seed + 22, i)), x0 = W * (0.15 + 0.7 * hash(seed + 23, i)), y0 = H * (0.15 + 0.7 * hash(seed + 24, i)), B = boltPath(x0, y0, x0 + Math.cos(a) * L, y0 + Math.sin(a) * L, seed + i * 7, 0.4, 3);
+          for (let j = 2; j < B.length; j += 2) { line(c, B[j - 2], B[j - 1] + 1, B[j], B[j + 1] + 1, Q[0], 1); line(c, B[j - 2], B[j - 1], B[j], B[j + 1], j > B.length * 0.6 ? Q[1] : Q[Q.length - 1], 1); }
+        }
+        c.restore();
+      }
+      const G = o.moss || o.snow;
+      if (G) for (let x = 0; x < W; x++) {
+        let y = 0; while (y < H && !at(x, y)) y++;
+        const lim = H * (o.line || 0.75);
+        if (y >= lim) continue;
+        const deep = ((o.snow ? H * 0.1 + 2 : 2) + hash(seed + 5, x >> 1) * (o.snow ? H * 0.14 : 3.4)) * (o.line ? 1.3 - y / lim : 1);
+        for (let j = 0; j < deep && at(x, y + j); j++) { c.fillStyle = G[j < 1 ? G.length - 1 : j < deep - 1.5 ? Math.min(1, G.length - 1) : 0]; c.fillRect(x, y + j, 1, 1); }
+        if (o.moss && hash(seed + 6, x) > 0.6 && y > 0) { c.fillStyle = G[G.length - 1]; c.fillRect(x, y - 1, 1, 1); }
+      }
+    });
+  }
+  /**
+   * A piece of ICE, w x h (drawn once and kept): a sharp outline cut into long flat facets, clear in the middle (you can
+   * see through it), bright along its edges, with bands of light lying across it.
+   * P: the outline (0..1), R: ramp (dark -> bright), n: how many facets, ax: which way they run (radians, default up),
+   * a: how solid the inside is (0..1), band: px between the bands of light (0 = none),
+   * tint: other colours that show in some of the facets, like an opal ([colours]), ta: how strongly (0..1).
+   */
+  function ice(key, w, h, o) {
+    return pic('ice' + key, w, h, (c, W, H) => {
+      const R = o.R, n = R.length, seed = o.seed || 1, N = o.n || Math.max(4, Math.round((W * H) / 120)), al = o.a === undefined ? 0.74 : o.a;
+      const ax = o.ax === undefined ? -Math.PI / 2 : o.ax, ca = Math.cos(ax), sa = Math.sin(ax), band = o.band === undefined ? Math.max(11, Math.round((W + H) * 0.24)) : o.band;
+      const P = o.P || [0.5, 0, 0.85, 0.24, 1, 0.9, 0.82, 1, 0.16, 1, 0, 0.86, 0.18, 0.3];
+      const X = P.map((v, i) => (i % 2 ? v * (H - 1) : v * (W - 1)));
+      const inside = (x, y) => { let k = false; for (let i = 0, j = X.length - 2; i < X.length; j = i, i += 2) if (X[i + 1] > y !== X[j + 1] > y && x < ((X[j] - X[i]) * (y - X[i + 1])) / (X[j + 1] - X[i + 1]) + X[i]) k = !k; return k; };
+      const M = new Uint8Array(W * H), at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? 0 : M[y * W + x]);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) M[y * W + x] = inside(x + 0.01, y + 0.01) ? 1 : 0;
+      const S = []; for (let i = 0; i < N; i++) S.push([hash(seed + 1, i) * W, hash(seed + 2, i) * H, hash(seed + 3, i) - 0.5]);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        if (!at(x, y)) continue;
+        const lit = !at(x - 1, y) || !at(x, y - 1), dim = !at(x + 1, y) || !at(x, y + 1);
+        if (lit || dim) { c.globalAlpha = 1; c.fillStyle = lit && !(dim && x > W * 0.6) ? R[n - 1] : R[Math.min(2, n - 1)]; c.fillRect(x, y, 1, 1); continue; }
+        let d0 = 1e9, d1 = 1e9, f = 0;
+        for (let i = 0; i < N; i++) { const dx = x - S[i][0], dy = y - S[i][1], u = dx * ca + dy * sa, v = dy * ca - dx * sa, q = u * u * 0.11 + v * v; if (q < d0) { d1 = d0; d0 = q; f = i; } else if (q < d1) d1 = q; }
+        let i = clamp(1 + Math.floor((0.56 + S[f][2] * 0.8 - (x / W) * 0.2 - (y / H) * 0.16) * (n - 1)), 1, n - 2), solid = al;
+        if (Math.sqrt(d1) - Math.sqrt(d0) < 0.7) { i = Math.min(n - 2, i + 1); solid = Math.min(1, al + 0.16); }                    // the edge between two facets catches the light
+        if (band && (x + y * 0.6 + seed * 5) % band < 2.2) { i = Math.min(n - 1, i + 1); solid = Math.min(1, al + 0.2); }              // a band of light lying across it
+        if (!at(x - 2, y) && at(x - 1, y)) { i = Math.min(n - 1, i + 2); solid = 1; }                                                  // the near edge has some thickness
+        c.globalAlpha = solid; c.fillStyle = R[i]; c.fillRect(x, y, 1, 1);
+        if (o.tint && hash(seed + 4, f) > 0.42) { c.globalAlpha = (o.ta || 0.38) * (0.55 + 0.45 * ((x * ca + y * sa) % 9 < 0 ? 1 : ((x + y) % 7) / 7)); c.fillStyle = o.tint[Math.floor(hash(seed + 5, f) * o.tint.length)]; c.fillRect(x, y, 1, 1); }
+      }
+      c.globalAlpha = 1;
+    });
+  }
+  /**
+   * A SNOWFLAKE: six arms with branches, r px from the middle to a tip, turned by ang. k (0..1) is how far it has grown,
+   * out from the middle. No two seeds make the same one. Over about 20 px it gets plates, double lines and tips.
+   */
+  function flake(ctx, x, y, r, ang, k, R, seed) {
+    const n = R.length, out = r * k, big = r > 17, A0 = R[n - 1], A1 = R[n - 2], A2 = R[Math.max(1, n - 3)], A3 = R[Math.max(0, n - 4)];
+    if (out < 1) return;
+    const kind = Math.floor(hash(seed, 7) * 3), m = big ? (r > 33 ? 3 : 2) : r > 9 ? 2 : 1, B = [];
+    // where the branches leave the arm, and how long they are (each kind has its own shape: a fern, a star, a fan)
+    for (let j = 0; j < m; j++) {
+      const q = big ? 0.36 + (0.46 * j) / Math.max(1, m - 1) + (hash(seed, j) - 0.5) * 0.05 : 0.3 + (0.5 * j) / m;
+      B.push([q, big ? [0.36 - j * 0.06, 0.2 + j * 0.06, 0.42 - Math.abs(j - 1) * 0.16][kind] * (0.9 + 0.2 * hash(seed + 3, j)) : 0.36 - j * 0.1]);
+    }
+    const dia = (px0, py0, ux, uy, t, col, core) => { poly(ctx, [px0 + ux * t * 1.7, py0 + uy * t * 1.7, px0 - uy * t, py0 + ux * t, px0 - ux * t * 1.7, py0 - uy * t * 1.7, px0 + uy * t, py0 - ux * t], col); if (core) px(ctx, px0, py0, 1, 1, core); };
+    for (let pass = big ? 0 : 1; pass < 2; pass++) for (let i = 0; i < 6; i++) {   // (a dark edge first, so that the arms stand out from each other)
+      const a = ang + (i * TAU) / 6, ux = Math.cos(a), uy = Math.sin(a), ex = x + ux * out, ey = y + uy * out;
+      for (const [q, l] of B) {
+        const from = q * r; if (from > out) continue;
+        const L = l * r * Math.min(1, (out - from) / (l * r * 0.8)), bx = x + ux * from, by = y + uy * from;
+        for (const s of [-1, 1]) {
+          const a2 = a + (s * TAU) / 6, c2 = Math.cos(a2), s2 = Math.sin(a2), fx = bx + c2 * L, fy = by + s2 * L;
+          if (!pass) { line(ctx, bx, by, fx, fy, A3, 3); continue; }
+          line(ctx, bx, by, fx, fy, big ? A1 : A1, 1);
+          if (big && L > 4) dia(fx, fy, c2, s2, r > 33 ? 1.8 : 1.2, A1, A0);
+        }
+      }
+      if (!pass) { line(ctx, x, y, ex, ey, A3, r > 33 ? 5 : 4); continue; }
+      if (big) { line(ctx, x, y, ex, ey, A2, r > 33 ? 3 : 2); line(ctx, x, y, ex, ey, A0, 1); if (k > 0.9) dia(x + ux * (out - 1), y + uy * (out - 1), ux, uy, r * 0.075, A1, A0); } else line(ctx, x, y, ex, ey, A0, 1);
+    }
+    if (big) for (const [q, col] of [[0.24, A1], [0.13, A0]]) {   // the plates in the middle
+      const rr = Math.min(out, r * q);
+      for (let i = 0; i < 6; i++) { const a = ang + ((i + (kind === 1 ? 0 : 0.5)) * TAU) / 6, b = a + TAU / 6; line(ctx, x + Math.cos(a) * rr, y + Math.sin(a) * rr, x + Math.cos(b) * rr, y + Math.sin(b) * rr, col, 1); }
+    }
+    if (r > 5) disc(ctx, x, y, big ? 2 : 1, A0);
+  }
+  /** Fill a polygon ([x, y, x, y...]) in one colour, pixel by pixel (no soft edges). */
+  function poly(ctx, P, col) {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 1; i < P.length; i += 2) { lo = Math.min(lo, P[i]); hi = Math.max(hi, P[i]); }
+    ctx.fillStyle = col;
+    for (let y = Math.round(lo); y <= Math.round(hi); y++) {
+      const X = [];
+      for (let i = 0, j = P.length - 2; i < P.length; j = i, i += 2) {
+        const y0 = P[j + 1], y1 = P[i + 1], yy = y + 0.01;
+        if ((y0 <= yy && y1 > yy) || (y1 <= yy && y0 > yy)) X.push(P[j] + ((yy - y0) / (y1 - y0)) * (P[i] - P[j]));
+      }
+      X.sort((a, b) => a - b);
+      for (let i = 0; i + 1 < X.length; i += 2) ctx.fillRect(Math.round(X[i]), y, Math.max(1, Math.round(X[i + 1]) - Math.round(X[i])), 1);
+    }
+  }
+
+  /** A copy of everything drawn on this canvas so far. */
+  function snapshot(ctx) { const a = ctx.canvas, cv = ERX.makeCanvas(a.width, a.height), c = cv.getContext('2d'); c.imageSmoothingEnabled = false; c.drawImage(a, 0, 0); return cv; }
+  /**
+   * BREAK a picture: n straight cuts through it, all passing near (cx, cy), or your own (cuts: [[x, y, angle], ...]).
+   * Gives its pieces, each { cv, x, y, ax, ay, P }: draw one where it belongs with put(ctx, p.cv, p.x, p.y, { ax: p.ax, ay: p.ay }),
+   * then move it and turn it however you like. edge: a colour for the broken edges.
+   */
+  function shatter(cv, cx, cy, n, seed, edge, cuts) {
+    const w = cv.width, h = cv.height, m = cuts ? cuts.length : n;
+    let L = [[0, 0, w, 0, w, h, 0, h]];
+    for (let i = 0; i < m; i++) {
+      const [lx, ly, a] = cuts ? cuts[i] : [cx + (hash(seed, i) - 0.5) * w * 0.42, cy + (hash(seed + 1, i) - 0.5) * h * 0.42, ((i + hash(seed + 2, i) * 0.9) * Math.PI) / n];
+      const nx = -Math.sin(a), ny = Math.cos(a), N = [];
+      for (const P of L) for (const s of [1, -1]) {
+        const Q = [];
+        for (let j = 0; j < P.length; j += 2) {
+          const k = (j + 2) % P.length, d0 = ((P[j] - lx) * nx + (P[j + 1] - ly) * ny) * s, d1 = ((P[k] - lx) * nx + (P[k + 1] - ly) * ny) * s;
+          if (d0 >= 0) Q.push(P[j], P[j + 1]);
+          if (d0 >= 0 !== d1 >= 0) { const q = d0 / (d0 - d1); Q.push(P[j] + (P[k] - P[j]) * q, P[j + 1] + (P[k + 1] - P[j + 1]) * q); }
+        }
+        if (Q.length >= 6) N.push(Q);
+      }
+      L = N;
+    }
+    const out = [];
+    for (const P of L) {
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, sx = 0, sy = 0;
+      for (let j = 0; j < P.length; j += 2) { x0 = Math.min(x0, P[j]); x1 = Math.max(x1, P[j]); y0 = Math.min(y0, P[j + 1]); y1 = Math.max(y1, P[j + 1]); sx += P[j]; sy += P[j + 1]; }
+      x0 = Math.floor(x0); y0 = Math.floor(y0); const pw = Math.ceil(x1) - x0 + 1, ph = Math.ceil(y1) - y0 + 1;
+      if (pw < 3 || ph < 3) continue;
+      const pc = ERX.makeCanvas(pw, ph), c = pc.getContext('2d'), Q = P.map((v, j) => v - (j % 2 ? y0 : x0)), mx = (sx * 2) / P.length, my = (sy * 2) / P.length;
+      c.imageSmoothingEnabled = false; poly(c, Q, '#ffffff'); c.globalCompositeOperation = 'source-in'; c.drawImage(cv, -x0, -y0);
+      if (edge) { c.globalCompositeOperation = 'source-atop'; for (let j = 0; j < Q.length; j += 2) { const k = (j + 2) % Q.length; line(c, Q[j], Q[j + 1], Q[k], Q[k + 1], edge, 1); } }
+      out.push({ cv: pc, x: mx, y: my, ax: (mx - x0) / pw, ay: (my - y0) / ph, P });
+    }
+    return out.sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+  }
+
   // ================================================================= UPDATE
   /** (game-screen.js) Every frame. */
   function update(g, dt) {
@@ -852,6 +1123,7 @@
     DECAL, decal, renderDecals,
     ripple, haze, flash, focus, post,
     flame, tongue, blaze, fireball, explosion, boltPath, bolt, lightning, slash, stroke, beam, wave, orb, orbSprite, trail, shard, cloud, rune, star, crack, rock, spiral,
+    crescent, funnel, curl, feather, pic, put, poly, crag, ice, flake, snapshot, shatter,
     update, reset, bind,
   };
   ERX.VFX = VFX;

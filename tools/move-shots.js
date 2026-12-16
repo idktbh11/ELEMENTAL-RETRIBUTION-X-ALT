@@ -7,7 +7,9 @@
  *   slots: m1 m1c (the whole three-hit combo) s1..s5 ult dash block
  *
  *   --awk     awakened first (the awakened moveset)
+ *   --loose   the dummies can be pushed, pulled and launched (normally they're bolted down)
  *   --up      every move upgraded (M1+ and DASH+ are their own slots: m1up, dash)
+ *   --pre=js  run just before the key goes down (g = the game, p = you, m = your mechanic's state): --pre="m.dug = 7"
  *   Each shot is <folder>/<element>[-awk][-up]-<slot>-<n>.png (the whole 960 x 540 screen).
  *
  * The game's clock is frozen while a move plays: it's stepped 1/60 s at a time, so a shot "at 0.15 s"
@@ -20,10 +22,11 @@ const { launch, sleep } = require('./cdp.js');
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.resolve(process.argv[2] || path.join(__dirname, 'screenshots', 'moves'));
 const arg = (k, d) => { const a = process.argv.find((s) => s.startsWith('--' + k + '=')); return a ? a.slice(k.length + 3) : d; };
-const AWK = process.argv.includes('--awk'), UP = process.argv.includes('--up');
+const AWK = process.argv.includes('--awk'), UP = process.argv.includes('--up'), LOOSE = process.argv.includes('--loose');
 const TIMES = arg('times', '0.15,0.45').split(',').map(Number);
 const ULT_TIMES = arg('ultTimes', '1.5,3.9,4.6').split(',').map(Number);
 const SLOTS = arg('slots', 'm1,s1,s2,s3,s4,s5,ult').split(',');
+const PRE = arg('pre', '');
 const KEY = { m1: 'KeyJ', m1up: 'KeyJ', s1: 'KeyQ', s2: 'KeyR', s3: 'KeyC', s4: 'KeyX', s5: 'KeyZ', ult: 'KeyV', dash: 'KeyL', block: 'KeyK' };
 
 // Installed in the page once: requestAnimationFrame can be held, and the held frame run by hand.
@@ -65,7 +68,7 @@ const STEPPER = `(() => {
     await ev(`(() => { const g = ${G}; g.script = null; g.loadLevel('training', {}); ERX.Admin.unlock(); ERX.Admin.set('infiniteMp', true); ERX.Admin.set('god', true); ERX.Admin.set('skills', ${UP ? "'max'" : "'base'"}); return true; })()`);
     await sleep(500);
     const els = arg('els', '') ? arg('els', '').split(',') : await ev('ERX.Elements.list.map((e) => e.id)');
-    const reset = `const g = ${G}, p = g.player; g.effects.length = 0; g.cine = null; if (ERX.VFX) ERX.VFX.reset(g); p.placeAt(9 * 16, g.level.floorY); p.vx = 0; p.vy = 0; p.facing = 1; p.lungeT = 0; p.dashT = 0; p.attackT = 0; p.hurtT = 0; p.ultHold = null; p.vanishT = 0; p.controls = true; p.hp = p.maxHp; p.mp = p.maxMp; for (const k in p.ab.cd) p.ab.cd[k] = 0; p.dashCd = 0; for (const k of Object.keys(p.ab)) if (/Step(T)?$/.test(k)) delete p.ab[k]; p.ab._m1n = 0; p.ab._m1t = -9; g.enemies.forEach((d) => { d.hp = d.maxHp; d.status = {}; d.down = false; }); g.camera.snap(p.cx, p.y, g.level);`;
+    const reset = `const g = ${G}, p = g.player; g.effects.length = 0; g.cine = null; if (ERX.VFX) ERX.VFX.reset(g); p.placeAt(9 * 16, g.level.floorY); p.vx = 0; p.vy = 0; p.facing = 1; p.lungeT = 0; p.dashT = 0; p.attackT = 0; p.hurtT = 0; p.ultHold = null; p.vanishT = 0; p.controls = true; p.hp = p.maxHp; p.mp = p.maxMp; for (const k in p.ab.cd) p.ab.cd[k] = 0; p.dashCd = 0; for (const k of Object.keys(p.ab)) if (/Step(T)?$/.test(k)) delete p.ab[k]; p.ab._m1n = 0; p.ab._m1t = -9; g.enemies.forEach((d) => { d.hp = d.maxHp; d.status = {}; d.down = false; ${LOOSE ? 'if (d.kind !== "runner") { d.immovable = false; d.x = d.home - d.w / 2; d.y = g.level.floorY - d.h; d.vx = d.vy = 0; }' : ''} }); g.camera.snap(p.cx, p.y, g.level);`;
     for (const id of els) {
       const tag = id + (AWK ? '-awk' : '') + (UP ? '-up' : '');
       await ev(`(() => { ERX.Admin.set('element', '${id}'); ${G}.player.ab = new ERX.AbilityState(${G}.player); ${reset} return true; })()`);
@@ -78,6 +81,7 @@ const STEPPER = `(() => {
         await ev(`(() => { ${reset} return true; })()`);
         await sleep(150);
         if (slot === 'ult') await ev(`${G}.player.ab.ult = 100`);
+        if (PRE) await ev(`(() => { const g = ${G}, p = g.player, m = ERX.Abilities.api(g).mech; ${PRE}; return true; })()`);
         await freeze();
         // m1c: the whole M1 combo (three swings); the times count from the third
         if (slot === 'm1c') for (let n = 0; n < 2; n++) { await b.down(KEY.m1); await step(1); await b.up(KEY.m1); await step(26); }

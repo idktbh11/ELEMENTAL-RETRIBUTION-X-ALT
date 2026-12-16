@@ -271,7 +271,7 @@ function check(name, ok, detail) {
     console.log('[blocks]');
     check('every element has its own block look + hit burst + sound', await ev("ERX.Elements.list.every(el => { const gd = ERX.Guards[el.id]; return gd && typeof gd.draw === 'function' && typeof gd.hit === 'function' && !!gd.sound; }) && new Set(ERX.Elements.list.map(el => String(ERX.Guards[el.id].draw))).size === ERX.Elements.list.length"));
     check('blocking has sounds (raising your guard + a blocked hit)', await ev("!!ERX.SfxBank.guardUp && !!ERX.SfxBank.blockHit"));
-    check('a blocked hit sprays your element burst', await ev(`(() => { const g = ${G}, p = g.player; const n = g.fx.count + g.effects.length; p._blockBurst(); return g.fx.count + g.effects.length > n; })()`));
+    check('a blocked hit sprays your element burst', await ev(`(() => { const g = ${G}, p = g.player; const all = () => g.fx.count + g.effects.length + (g._vfxParts || []).length, n = all(); p._blockBurst(); return all() > n; })()`));
 
     console.log('[ultimates you can see]');
     const drawn = await ev(`(() => { const g = ${G}, p = g.player, out = [];
